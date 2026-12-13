@@ -251,6 +251,7 @@ function buildStatementRows({ member, contributions, loans, repayments, correcti
     paymentMethod: contribution.paymentMethod,
     status: 'Completed',
     description: contribution.notes || 'Weekly savings contribution',
+    remarks: contribution.notes || '',
     referenceId: null,
   }));
   const loanRows = loans.map((loan) => ({
@@ -313,6 +314,7 @@ function buildStatementRows({ member, contributions, loans, repayments, correcti
     status: 'Posted',
     description: `${correction.reason} (Ref: ${referenceCode(correction)})`,
     referenceId: referenceCode(correction),
+    correctionCategory: correction.transactionType,
   }));
 
   const ledger = [

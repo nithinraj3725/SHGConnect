@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ResponsiveContainer,
@@ -27,6 +27,7 @@ import {
   Filter,
 } from 'lucide-react';
 import { useSHG } from '../context/SHGContext';
+import { getAdminDashboard } from '../services/dashboardService';
 import {
   formatCompactCurrency,
   formatCurrency,
@@ -34,10 +35,10 @@ import {
   getInitials,
   getTodayISO,
 } from '../utils/formatters';
-import { getMonthlyFinancialSeries } from '../utils/finance';
 import { Card, KpiCard } from '../components/ui/Card';
 import { getStatusBadge, getTransactionTypeBadge } from '../components/ui/Badge';
 import { ChartTooltip } from '../components/charts/ChartTooltip';
+import { LoadingState } from '../components/ui/EmptyState';
 
 const DATE_FILTERS = [
   { id: '6m', label: 'Last 6 Months', months: 6 },
@@ -46,35 +47,50 @@ const DATE_FILTERS = [
   { id: 'all', label: 'All Time', months: 0 },
 ];
 
-export function DashboardPage() {
-  const {
-    contributions,
-    loans,
-    repayments,
-    corrections,
-    settings,
-    kpis,
-    ledger,
-    openQuickModal,
-  } = useSHG();
+function getDashboardDateRange(dateRange) {
+  if (dateRange === 'all') return {};
+  const months = dateRange === '1m' ? 6 : dateRange === '3m' ? 3 : 6;
+  const now = new Date();
+  const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months + 1, 1));
+  return {
+    from: from.toISOString().slice(0, 10),
+    to: now.toISOString().slice(0, 10),
+  };
+}
 
+export function DashboardPage() {
+  const { openQuickModal } = useSHG();
   const [dateRange, setDateRange] = useState('6m');
+  const [dashboard, setDashboard] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retryVersion, setRetryVersion] = useState(0);
 
   const selectedFilter = DATE_FILTERS.find((f) => f.id === dateRange) || DATE_FILTERS[0];
-
-  const chartSeries = useMemo(
-    () =>
-      getMonthlyFinancialSeries(
-        contributions,
-        loans,
-        repayments,
-        corrections,
-        selectedFilter.months === 1 ? 6 : selectedFilter.months
-      ),
-    [contributions, loans, repayments, corrections, selectedFilter.months]
+  const requestRange = useMemo(
+    () => getDashboardDateRange(dateRange),
+    [dateRange]
   );
 
-  // Filter recent transactions according to selected date filter
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    getAdminDashboard(requestRange, { signal: controller.signal })
+      .then(setDashboard)
+      .catch((requestError) => {
+        if (requestError.name !== 'AbortError') {
+          setError(requestError.message || 'Could not load the group dashboard.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [requestRange, retryVersion]);
+
+  const ledger = dashboard?.recentTransactions || [];
   const filteredTransactions = useMemo(() => {
     const today = new Date(`${getTodayISO()}T00:00:00`);
     return ledger
@@ -92,14 +108,49 @@ export function DashboardPage() {
       .slice(0, 7);
   }, [ledger, dateRange]);
 
+  if (loading) {
+    return <LoadingState message="Loading group dashboard..." />;
+  }
+
+  if (error || !dashboard) {
+    return (
+      <Card>
+        <div role="alert" className="text-sm text-[#C85C55]">
+          {error || 'Dashboard data is unavailable.'}
+        </div>
+        <button
+          type="button"
+          onClick={() => setRetryVersion((version) => version + 1)}
+          className="mt-4 rounded-xl bg-[#123D35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B2C26]"
+        >
+          Try again
+        </button>
+      </Card>
+    );
+  }
+
+  const summary = dashboard.summary;
+  const kpis = {
+    totalSavings: summary.totalSavings,
+    availablePool: summary.availableLoanPool,
+    totalOutstandingLoans: summary.totalOutstandingLoans,
+    currentMonthContributions: summary.currentMonthContributions,
+    totalRepayments: summary.totalRepaymentsReceived,
+    currentMonthRepayments: summary.currentMonthRepayments,
+    activeBorrowersCount: summary.activeBorrowersCount,
+    activeLoansCount: summary.activeLoansCount,
+    totalMembersCount: summary.totalMembers,
+    activeMembersCount: summary.activeMembers,
+  };
+  const chartSeries = dashboard.analytics;
+  const recentActivity = dashboard.recentMemberActivity;
+
   const poolUtilizationPct =
     kpis.totalSavings > 0
       ? Math.round((kpis.totalOutstandingLoans / kpis.totalSavings) * 100)
       : 0;
 
   // Recent member activity derived from latest ledger items
-  const recentActivity = useMemo(() => ledger.slice(0, 5), [ledger]);
-
   return (
     <div className="space-y-6">
       {/* Welcome Section */}
@@ -108,10 +159,10 @@ export function DashboardPage() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E6EAE6] px-2.5 py-0.5 text-[11px] font-semibold text-[#123D35]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#32866A]" />
-              {settings.groupName}
+              {dashboard.group.name}
             </span>
             <span className="text-[11px] text-[#77817A]">
-              ID: {settings.shgCode}
+              ID: {dashboard.group.groupCode}
             </span>
           </div>
           <h2 className="mt-2 text-xl font-bold tracking-tight text-[#26352F] sm:text-2xl">
@@ -159,7 +210,7 @@ export function DashboardPage() {
           title="Total Group Savings"
           value={formatCurrency(kpis.totalSavings)}
           subtitle={`+${formatCurrency(kpis.currentMonthContributions)} this month`}
-          badgeText="↑ 13.9% vs last mo"
+          badgeText="Recorded savings"
           badgeVariant="success"
           icon={PiggyBank}
           accent="emerald"
@@ -537,9 +588,9 @@ export function DashboardPage() {
                   Weekly Contribution
                 </div>
                 <p className="mt-1.5 text-lg font-bold text-[#26352F] tabular-nums">
-                  {formatCurrency(settings.weeklyContributionAmount)}
+                  {formatCurrency(summary.averageWeeklyContribution)}
                 </p>
-                <p className="text-[11px] text-[#77817A]">Per member</p>
+                <p className="text-[11px] text-[#77817A]">Avg. planned per active member</p>
               </div>
 
               <div className="rounded-xl border border-[#E8E9E3] bg-[#F6F4ED]/55 p-3">
@@ -548,9 +599,9 @@ export function DashboardPage() {
                   Next Collection
                 </div>
                 <p className="mt-1.5 text-sm font-bold text-[#26352F]">
-                  {formatDate(settings.nextCollectionDate)}
+                  Not configured
                 </p>
-                <p className="text-[11px] text-[#77817A]">{settings.meetingDay}</p>
+                <p className="text-[11px] text-[#77817A]">No schedule stored</p>
               </div>
             </div>
 
@@ -564,7 +615,11 @@ export function DashboardPage() {
               </div>
 
               <div className="space-y-2.5">
-                {recentActivity.map((act) => (
+                {recentActivity.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[#E8E9E3] px-3 py-4 text-xs text-[#77817A]">
+                    No member transactions recorded yet.
+                  </p>
+                ) : recentActivity.map((act) => (
                   <div
                     key={act.id}
                     className="flex items-center justify-between gap-3 rounded-xl border border-[#E8E9E3]/70 px-3 py-2.5"

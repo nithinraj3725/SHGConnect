@@ -12,6 +12,7 @@
     "test:loans": "node --test tests/loans.test.js",
     "test:repayments": "node --test tests/repayments.test.js",
     "test:ledger": "node --test tests/ledger.test.js",
+    "test:dashboard": "node --test tests/dashboard.test.js",
     "bootstrap:admin": "node scripts/bootstrap-admin.js"
   },
   "keywords": [],

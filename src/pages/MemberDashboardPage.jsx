@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   Download,
@@ -11,7 +11,7 @@ import {
   Receipt,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useSHG } from '../context/SHGContext';
+import { getMemberDashboard } from '../services/dashboardService';
 import {
   exportToCSV,
   formatCurrency,
@@ -19,112 +19,87 @@ import {
   getInitials,
   getTodayISO,
 } from '../utils/formatters';
-import {
-  getLoanOutstanding,
-  getLoanPrincipalAdjusted,
-  getLoanRepaidAmount,
-  getLoanStatus,
-  getMemberOutstandingLoanAmount,
-  getMemberSavings,
-} from '../utils/finance';
 import { Card, KpiCard } from '../components/ui/Card';
 import { getStatusBadge, getTransactionTypeBadge } from '../components/ui/Badge';
-import { EmptyState } from '../components/ui/EmptyState';
+import { EmptyState, LoadingState } from '../components/ui/EmptyState';
 
 export function MemberDashboardPage() {
   const { currentUser } = useAuth();
-  const {
-    members,
-    contributions,
-    loans,
-    repayments,
-    corrections,
-    ledger,
-    settings,
-  } = useSHG();
-
+  const [dashboard, setDashboard] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retryVersion, setRetryVersion] = useState(0);
   const [statementFilter, setStatementFilter] = useState('All');
 
-  const memberId = currentUser?.memberId;
-  const memberProfile = useMemo(
-    () => members.find((m) => m.id === memberId) || null,
-    [members, memberId]
-  );
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    getMemberDashboard({ signal: controller.signal })
+      .then(setDashboard)
+      .catch((requestError) => {
+        if (requestError.name !== 'AbortError') {
+          setError(requestError.message || 'Could not load your financial dashboard.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
 
-  const mySavings = useMemo(
-    () => (memberId ? getMemberSavings(memberId, contributions, corrections) : 0),
-    [memberId, contributions, corrections]
-  );
+    return () => controller.abort();
+  }, [retryVersion]);
 
-  const myOutstandingLoan = useMemo(
-    () =>
-      memberId
-        ? getMemberOutstandingLoanAmount(memberId, loans, repayments, corrections)
-        : 0,
-    [memberId, loans, repayments, corrections]
-  );
-
-  const myRepayments = useMemo(
-    () =>
-      repayments
-        .filter((r) => r.memberId === memberId)
-        .sort((a, b) => b.date.localeCompare(a.date)),
-    [repayments, memberId]
-  );
-
-  const myTotalRepayments = useMemo(
-    () => myRepayments.reduce((sum, r) => sum + Number(r.amount || 0), 0),
-    [myRepayments]
-  );
-
-  const myContributions = useMemo(
-    () =>
-      contributions
-        .filter((c) => c.memberId === memberId)
-        .sort((a, b) => b.date.localeCompare(a.date)),
-    [contributions, memberId]
-  );
+  const memberProfile = dashboard?.member || null;
+  const memberId = memberProfile?.memberCode || '';
+  const mySavings = dashboard?.summary.totalSavings || 0;
+  const myOutstandingLoan = dashboard?.summary.totalOutstandingLoan || 0;
+  const myTotalRepayments = dashboard?.summary.totalRepayments || 0;
+  const myRepayments = dashboard?.repayments || [];
+  const myContributions = dashboard?.contributions || [];
 
   const myLoans = useMemo(
-    () =>
-      loans
-        .filter((l) => l.memberId === memberId)
-        .sort((a, b) => b.issueDate.localeCompare(a.issueDate))
-        .map((l) => {
-          const principal = getLoanPrincipalAdjusted(l, corrections);
-          const repaid = getLoanRepaidAmount(l.id, repayments, corrections);
-          const outstanding = getLoanOutstanding(l, repayments, corrections);
-          const status = getLoanStatus(l, repayments, corrections);
-          const progressPct =
-            principal > 0
-              ? Math.min(100, Math.round((repaid / principal) * 100))
-              : 0;
-          return {
-            ...l,
-            principal,
-            repaid,
-            outstanding,
-            status,
-            progressPct,
-          };
-        }),
-    [loans, repayments, corrections, memberId]
+    () => (dashboard?.loans || []).map((loan) => {
+      const principal = loan.principalAdjusted ?? loan.principalAmount ?? 0;
+      const repaid = loan.repaid || 0;
+      return {
+        ...loan,
+        principal,
+        progressPct: principal > 0
+          ? Math.min(100, Math.round((repaid / principal) * 100))
+          : 0,
+      };
+    }),
+    [dashboard]
   );
 
-  const myTransactions = useMemo(
-    () => ledger.filter((entry) => entry.memberId === memberId),
-    [ledger, memberId]
-  );
-
-  const recentTransactions = useMemo(
-    () => myTransactions.slice(0, 5),
-    [myTransactions]
-  );
+  const myTransactions = dashboard?.transactions || [];
+  const recentTransactions = dashboard?.recentTransactions || [];
 
   const filteredStatement = useMemo(() => {
     if (statementFilter === 'All') return myTransactions;
     return myTransactions.filter((t) => t.type === statementFilter);
   }, [myTransactions, statementFilter]);
+
+  if (loading) {
+    return <LoadingState message="Loading your financial dashboard..." />;
+  }
+
+  if (error || !dashboard) {
+    return (
+      <Card>
+        <div role="alert" className="text-sm text-[#C85C55]">
+          {error || 'Your dashboard data is unavailable.'}
+        </div>
+        <button
+          type="button"
+          onClick={() => setRetryVersion((version) => version + 1)}
+          className="mt-4 rounded-xl bg-[#123D35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B2C26]"
+        >
+          Try again
+        </button>
+      </Card>
+    );
+  }
 
   const handleExportPersonalStatement = () => {
     exportToCSV(
@@ -147,7 +122,7 @@ export function MemberDashboardPage() {
       {/* Print-Only Statement Header */}
       <div className="hidden print-only mb-4 border-b border-[#E8E9E3] pb-4">
         <h1 className="text-xl font-bold text-[#123D35]">
-          {settings.groupName} — Personal Member Statement
+          {dashboard.group.name} — Personal Member Statement
         </h1>
         <p className="mt-1 text-xs text-[#77817A]">
           Member: {memberProfile?.fullName || currentUser?.name} ({memberId}) · Generated on{' '}
@@ -165,7 +140,7 @@ export function MemberDashboardPage() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-[#E6EAE6] px-2.5 py-0.5 text-[11px] font-semibold text-[#123D35]">
-                  {settings.groupName}
+                  {dashboard.group.name}
                 </span>
                 {memberProfile && getStatusBadge(memberProfile.status)}
               </div>
@@ -186,7 +161,7 @@ export function MemberDashboardPage() {
               </span>
               <span className="inline-flex items-center gap-1.5 text-[#26352F]">
                 <Calendar className="h-3.5 w-3.5 text-[#77817A]" />
-                Next Collection: {formatDate(settings.nextCollectionDate)}
+                Next Collection: Not configured
               </span>
               <span className="inline-flex items-center gap-1.5 text-[#77817A] sm:col-span-2">
                 <MapPin className="h-3.5 w-3.5 shrink-0" />
@@ -203,7 +178,11 @@ export function MemberDashboardPage() {
           title="My Total Savings"
           value={formatCurrency(mySavings)}
           subtitle={`${myContributions.length} recorded contributions`}
-          badgeText={`Weekly: ${formatCurrency(memberProfile?.weeklyContributionAmount || settings.weeklyContributionAmount)}`}
+          badgeText={
+            memberProfile?.weeklyContributionAmount == null
+              ? 'No planned amount'
+              : `Weekly: ${formatCurrency(memberProfile.weeklyContributionAmount)}`
+          }
           badgeVariant="success"
           icon={PiggyBank}
           accent="emerald"

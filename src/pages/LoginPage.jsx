@@ -5,21 +5,18 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
-  KeyRound,
   Lock,
   Mail,
   Shield,
   User,
-  UserCheck,
 } from 'lucide-react';
 import { useAuth, getRememberedIdentifier } from '../context/AuthContext';
-import { DEMO_CREDENTIALS_GUIDE } from '../data/mockUsers';
 import { AuthBrandPanel } from '../components/auth/AuthBrandPanel';
 import { getHomeRouteForRole } from '../components/auth/ProtectedRoute';
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, sessionError } = useAuth();
 
   const [role, setRole] = useState('admin');
   const [identifier, setIdentifier] = useState(() => getRememberedIdentifier());
@@ -28,6 +25,7 @@ export function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [fieldErrors, setFieldErrors] = useState({});
   const [authError, setAuthError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const validateForm = () => {
     const errors = {};
@@ -52,17 +50,14 @@ export function LoginPage() {
     return Object.keys(errors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setAuthError('');
     if (!validateForm()) return;
 
-    const result = login({
-      identifier,
-      password,
-      role,
-      rememberMe,
-    });
+    setIsSubmitting(true);
+    const result = await login({ identifier, password, role, rememberMe });
+    setIsSubmitting(false);
 
     if (!result.success) {
       setAuthError(result.error);
@@ -70,15 +65,6 @@ export function LoginPage() {
     }
 
     navigate(getHomeRouteForRole(result.user.role), { replace: true });
-  };
-
-  const handleFillDemo = (targetRole) => {
-    const creds = DEMO_CREDENTIALS_GUIDE[targetRole];
-    setRole(targetRole);
-    setIdentifier(creds.email);
-    setPassword(creds.password);
-    setFieldErrors({});
-    setAuthError('');
   };
 
   return (
@@ -166,8 +152,8 @@ export function LoginPage() {
                     autoComplete="username"
                     placeholder={
                       role === 'admin'
-                        ? 'leader@shgconnect.in or +91 98204 51234'
-                        : 'ananya@shgconnect.in or +91 98211 67890'
+                        ? 'leader@example.com or +91 98204 51234'
+                        : 'member@example.com or +91 98211 67890'
                     }
                     value={identifier}
                     onChange={(e) => {
@@ -243,7 +229,7 @@ export function LoginPage() {
                     onChange={(e) => setRememberMe(e.target.checked)}
                     className="h-4 w-4 rounded border-[#E8E9E3] accent-[#123D35]"
                   />
-                  Remember me
+                  Remember email / phone
                 </label>
 
                 <Link
@@ -257,62 +243,37 @@ export function LoginPage() {
               {/* Login Button */}
               <button
                 type="submit"
-                className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#123D35] px-5 py-3 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#0B2C26]"
+                disabled={isSubmitting}
+                className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#123D35] px-5 py-3 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#0B2C26] disabled:cursor-not-allowed disabled:opacity-70"
               >
-                Sign In to {role === 'admin' ? 'Admin Dashboard' : 'Member Portal'}
+                {isSubmitting
+                  ? 'Signing in...'
+                  : `Sign In to ${role === 'admin' ? 'Admin Dashboard' : 'Member Portal'}`}
                 <ArrowRight className="h-4 w-4 text-[#C6A66B]" />
               </button>
             </form>
 
-            {/* Demo Credentials Box for Testing Both Roles */}
+            {sessionError && (
+              <div
+                role="alert"
+                className="mt-4 rounded-xl border border-[#D49B42]/30 bg-[#D49B42]/8 px-3.5 py-3 text-xs text-[#A77421]"
+              >
+                {sessionError}
+              </div>
+            )}
+
             <div className="mt-6 rounded-xl border border-[#E8E9E3] bg-[#F6F4ED]/75 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#123D35] uppercase">
-                  <KeyRound className="h-3.5 w-3.5 text-[#C6A66B]" />
-                  Frontend Demo Credentials
+                  <Shield className="h-3.5 w-3.5 text-[#C6A66B]" />
+                  Secure Account Sign-In
                 </span>
                 <span className="rounded-md bg-[#E6EAE6] px-2 py-0.5 text-[10px] font-medium text-[#26352F]">
-                  Demo Auth Only
+                  HTTP-only session
                 </span>
               </div>
-
-              <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => handleFillDemo('admin')}
-                  className="flex flex-col items-start rounded-lg border border-[#E8E9E3] bg-white p-2.5 text-left transition-colors hover:border-[#123D35]/40 hover:bg-[#E6EAE6]/30"
-                >
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#123D35]">
-                    <UserCheck className="h-3 w-3 text-[#C6A66B]" />
-                    Group Leader (Admin)
-                  </span>
-                  <span className="mt-1 font-mono text-[10px] text-[#26352F]">
-                    leader@shgconnect.in
-                  </span>
-                  <span className="font-mono text-[10px] text-[#77817A]">
-                    Pass: Leader@2026
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleFillDemo('member')}
-                  className="flex flex-col items-start rounded-lg border border-[#E8E9E3] bg-white p-2.5 text-left transition-colors hover:border-[#123D35]/40 hover:bg-[#E6EAE6]/30"
-                >
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#123D35]">
-                    <User className="h-3 w-3 text-[#32866A]" />
-                    Member (Ananya)
-                  </span>
-                  <span className="mt-1 font-mono text-[10px] text-[#26352F]">
-                    ananya@shgconnect.in
-                  </span>
-                  <span className="font-mono text-[10px] text-[#77817A]">
-                    Pass: Member@2026
-                  </span>
-                </button>
-              </div>
-              <p className="mt-2 text-[10px] leading-relaxed text-[#77817A]">
-                Click either card to auto-fill credentials. Backend JWT &amp; RBAC will replace this demo layer in the next phase.
+              <p className="mt-2.5 text-[10px] leading-relaxed text-[#77817A]">
+                Sign in with the email address or phone number and password registered for your SHGConnect account.
               </p>
             </div>
           </div>

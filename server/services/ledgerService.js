@@ -455,14 +455,27 @@ async function findMemberForFilter(groupId, identifier) {
   return Member.findOne(filter).select('_id').lean();
 }
 
-async function getGroupFinancialSummary(groupId) {
-  const [contributionTotals, contributionCorrectionTotals] = await Promise.all([
+export async function getGroupFinancialSummary(groupId) {
+  const [
+    contributionTotals,
+    contributionCorrectionTotals,
+    repaymentTotals,
+    repaymentCorrectionTotals,
+  ] = await Promise.all([
     Contribution.aggregate([
       { $match: { groupId } },
       { $group: { _id: null, totalPaise: { $sum: '$amountPaise' } } },
     ]),
     Correction.aggregate([
       { $match: { groupId, transactionType: 'contribution' } },
+      { $group: { _id: null, totalPaise: { $sum: '$amountPaise' } } },
+    ]),
+    Repayment.aggregate([
+      { $match: { groupId } },
+      { $group: { _id: null, totalPaise: { $sum: '$amountPaise' } } },
+    ]),
+    Correction.aggregate([
+      { $match: { groupId, transactionType: 'repayment' } },
       { $group: { _id: null, totalPaise: { $sum: '$amountPaise' } } },
     ]),
   ]);
@@ -539,6 +552,7 @@ async function getGroupFinancialSummary(groupId) {
     {
       $project: {
         _id: 0,
+        memberId: 1,
         originalPrincipalPaise: '$principalAmountPaise',
         principalAdjustmentsPaise: {
           $sum: '$loanCorrections.amountPaise',
@@ -552,12 +566,22 @@ async function getGroupFinancialSummary(groupId) {
   ];
 
   let totalOutstandingLoanPaise = 0;
+  let totalLoanPrincipalPaise = 0;
+  let totalLoansIssued = 0;
+  let activeLoansCount = 0;
+  const activeBorrowerIds = new Set();
   const cursor = Loan.aggregate(loanFinancialsPipeline)
     .allowDiskUse(true)
     .cursor({ batchSize: 250 });
   for await (const totals of cursor) {
-    totalOutstandingLoanPaise +=
-      calculateLoanFinancialsFromTotals(totals).outstandingPaise;
+    const financials = calculateLoanFinancialsFromTotals(totals);
+    totalOutstandingLoanPaise += financials.outstandingPaise;
+    totalLoanPrincipalPaise += totals.originalPrincipalPaise;
+    totalLoansIssued += 1;
+    if (financials.outstandingPaise > 0) {
+      activeLoansCount += 1;
+      activeBorrowerIds.add(String(totals.memberId));
+    }
   }
 
   const totalSavingsPaise = calculateSavingsPaiseFromTotals({
@@ -565,6 +589,11 @@ async function getGroupFinancialSummary(groupId) {
     contributionAdjustmentsPaise:
       contributionCorrectionTotals[0]?.totalPaise || 0,
   });
+  const totalRepaymentsPaise = Math.max(
+    0,
+    (repaymentTotals[0]?.totalPaise || 0) +
+      (repaymentCorrectionTotals[0]?.totalPaise || 0)
+  );
   return {
     totalSavingsPaise,
     totalOutstandingLoanPaise,
@@ -572,10 +601,19 @@ async function getGroupFinancialSummary(groupId) {
       totalSavingsPaise,
       totalOutstandingLoanPaise,
     }),
+    totalRepaymentsPaise,
+    totalLoanPrincipalPaise,
+    totalLoansIssued,
+    activeLoansCount,
+    activeBorrowersCount: activeBorrowerIds.size,
   };
 }
 
-export async function listGroupLedger({ groupId, filters }) {
+export async function listGroupLedger({
+  groupId,
+  filters,
+  includeSummary = true,
+}) {
   if (!groupId) {
     throw new AppError(403, 'Authenticated admin is not associated with a group.');
   }
@@ -584,7 +622,9 @@ export async function listGroupLedger({ groupId, filters }) {
   if (filters.memberIdentifier) {
     const member = await findMemberForFilter(groupId, filters.memberIdentifier);
     if (!member) {
-      const summary = await getGroupFinancialSummary(groupId);
+      const summary = includeSummary
+        ? await getGroupFinancialSummary(groupId)
+        : null;
       return {
         entries: [],
         pagination: {
@@ -593,7 +633,7 @@ export async function listGroupLedger({ groupId, filters }) {
           total: 0,
           totalPages: 0,
         },
-        summary: publicSummary(summary),
+        ...(summary ? { summary: publicSummary(summary) } : {}),
       };
     }
     memberId = member._id;
@@ -606,7 +646,7 @@ export async function listGroupLedger({ groupId, filters }) {
   );
   const [aggregateResult, summary] = await Promise.all([
     model.aggregate(pipeline).allowDiskUse(true).exec(),
-    getGroupFinancialSummary(groupId),
+    includeSummary ? getGroupFinancialSummary(groupId) : Promise.resolve(null),
   ]);
   const result = aggregateResult[0] || { entries: [], total: [] };
   const total = result.total[0]?.count || 0;
@@ -619,6 +659,6 @@ export async function listGroupLedger({ groupId, filters }) {
       total,
       totalPages: Math.ceil(total / filters.limit),
     },
-    summary: publicSummary(summary),
+    ...(summary ? { summary: publicSummary(summary) } : {}),
   };
 }

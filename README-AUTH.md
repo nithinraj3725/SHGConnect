@@ -1,36 +1,31 @@
-# SHGConnect – Authentication Integrated Frontend
+# SHGConnect Authentication and Dashboard Integration
 
 ## Run locally
 
-1. Extract this project folder.
-2. Open a terminal in the project directory.
-3. Run `npm install`.
-4. Run `npm run dev`.
-5. Open the local URL printed by Vite.
+1. Start the Express API from `server` with its local environment configured.
+2. Set `CLIENT_ORIGIN` in the server configuration to the Vite origin.
+3. Optionally set `VITE_API_BASE_URL` for the frontend. The default is `http://localhost:5000/api`.
+4. Run `npm install` and `npm run dev` from the project root.
+5. Sign in with an account registered in the backend database.
 
-## Demo accounts
+The login page does not provide demo credentials. The backend determines the user's role and sets an HTTP-only authentication cookie. The browser sends that cookie on API requests; it is not stored in local storage.
 
-**Group Leader (Admin)**
-- Email: `leader@shgconnect.in`
-- Password: `Leader@2026`
+## Dashboard APIs
 
-**Member**
-- Email: `ananya@shgconnect.in`
-- Password: `Member@2026`
+- `GET /api/dashboard/admin?from=YYYY-MM-DD&to=YYYY-MM-DD` returns the authenticated admin's group summary, monthly financial analytics, recent ledger entries, and member activity.
+- `GET /api/dashboard/member` returns the authenticated member's own profile, financial summary, histories, and recent ledger entries. Optional `from` and `to` filters constrain monthly histories.
 
-The login page is the default entry point (`/`). Admins are redirected to `/dashboard`; members are redirected to `/member-dashboard`.
+Dashboard financial totals are calculated from backend financial records in integer paise. Contribution/repayment corrections are reflected in applicable totals and trends; planned weekly contributions are reported separately and are not savings. Monthly analytics include completed contributions, loan principal disbursements, repayments, and correction breakdowns.
 
-## What was integrated
+The admin and member dashboard pages use these APIs while retaining the existing layouts and chart designs. Other frontend pages still use their existing data/context until their respective integration phases. The group model does not currently store meeting or collection schedules, so dashboard schedule labels display as not configured.
 
-- Connected the existing Login and Forgot Password pages to the application routes.
-- Added the AuthProvider to the existing provider tree.
-- Added role-protected admin and member route groups.
-- Redirected unauthenticated visitors to `/login`.
-- Redirected authenticated users away from public login pages.
-- Connected the admin logout confirmation to the authentication context.
-- Changed the admin sidebar dashboard link to `/dashboard`.
-- Kept the existing SHG dashboard, forms, data, and styling.
+## Automated dashboard tests
 
-## Important security note
+Run isolated dashboard API tests with:
 
-This is frontend-only demo authentication. Credentials are mock data and the session is stored in browser storage. This is not production security. Real password hashing, server-side authentication, JWT/session cookies, and backend role authorization must be implemented when the Express/MongoDB backend is developed.
+```powershell
+cd server
+npm run test:dashboard
+```
+
+These tests use an in-memory MongoDB replica set and do not write to the live database.

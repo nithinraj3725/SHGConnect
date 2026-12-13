@@ -19,9 +19,13 @@ import { TransactionsPage } from './pages/TransactionsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { MemberDashboardPage } from './pages/MemberDashboardPage';
+import { LoadingState } from './components/ui/EmptyState';
 
 function EntryRedirect() {
-  const { isAuthenticated, currentUser } = useAuth();
+  const { isAuthenticated, currentUser, authLoading } = useAuth();
+  if (authLoading) {
+    return <LoadingState message="Restoring your secure session..." />;
+  }
   return (
     <Navigate
       to={isAuthenticated ? getHomeRouteForRole(currentUser.role) : '/login'}

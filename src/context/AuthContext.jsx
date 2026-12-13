@@ -1,35 +1,8 @@
-import { createContext, useCallback, useContext, useState } from 'react';
-import { MOCK_USERS } from '../data/mockUsers';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { ApiError, apiGet, apiPost } from '../services/apiClient';
 import { useToast } from './ToastContext';
 
-const SESSION_KEY = 'shgconnect_demo_session';
 const REMEMBER_EMAIL_KEY = 'shgconnect_remembered_identifier';
-
-/**
- * Normalize phone numbers so users can sign in with "+91 98204 51234" or "9820451234".
- */
-function normalizePhone(value = '') {
-  const digits = value.replace(/\D/g, '');
-  return digits.length > 10 ? digits.slice(-10) : digits;
-}
-
-function readPersistedSession() {
-  try {
-    const raw =
-      localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || !parsed.userId || !parsed.role) return null;
-    const matched = MOCK_USERS.find(
-      (u) => u.id === parsed.userId && u.role === parsed.role
-    );
-    if (!matched) return null;
-    const { password: _pwd, ...safeUser } = matched;
-    return safeUser;
-  } catch {
-    return null;
-  }
-}
 
 export function getRememberedIdentifier() {
   try {
@@ -43,98 +16,106 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const { showToast } = useToast();
-  const [currentUser, setCurrentUser] = useState(() => readPersistedSession());
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [sessionError, setSessionError] = useState('');
 
-  const login = useCallback(
-    ({ identifier, password, role, rememberMe = true }) => {
-      const cleanId = (identifier || '').trim();
-      const lowerId = cleanId.toLowerCase();
-      const normalizedInputPhone = normalizePhone(cleanId);
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
 
-      // Find user by email or phone
-      const matchedAccount = MOCK_USERS.find((user) => {
-        const emailMatch = user.email.toLowerCase() === lowerId;
-        const phoneMatch =
-          normalizedInputPhone.length === 10 &&
-          normalizePhone(user.phone) === normalizedInputPhone;
-        return emailMatch || phoneMatch;
+    apiGet('/auth/me', { signal: controller.signal })
+      .then(({ user }) => {
+        if (active) setCurrentUser(user);
+      })
+      .catch((error) => {
+        if (!active || error.name === 'AbortError') return;
+        if (!(error instanceof ApiError && error.status === 401)) {
+          setSessionError(error.message || 'Could not restore your sign-in session.');
+        }
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
       });
 
-      if (!matchedAccount) {
-        return {
-          success: false,
-          error:
-            'No demo account found for that email address or phone number. Please check the demo credentials below.',
-        };
-      }
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
 
-      if (matchedAccount.role !== role) {
-        const expectedLabel =
-          matchedAccount.role === 'admin' ? 'Group Leader (Admin)' : 'Member';
-        return {
-          success: false,
-          error: `This account belongs to the ${expectedLabel} role. Switch the role selector to "${expectedLabel}" to sign in.`,
-        };
-      }
-
-      if (matchedAccount.password !== password) {
-        return {
-          success: false,
-          error: 'Incorrect password. Please check your password and try again.',
-        };
-      }
-
-      const { password: _pwd, ...safeUser } = matchedAccount;
-      const sessionPayload = JSON.stringify({
-        userId: safeUser.id,
-        role: safeUser.role,
-        signedInAt: new Date().toISOString(),
+  const login = useCallback(async ({ identifier, password, role, rememberMe = true }) => {
+    try {
+      const { user } = await apiPost('/auth/login', {
+        identifier: identifier.trim(),
+        password,
       });
+
+      if (user.role !== role) {
+        await apiPost('/auth/logout');
+        return {
+          success: false,
+          error: `This account belongs to the ${user.role === 'admin' ? 'Group Leader (Admin)' : 'Member'} role. Select the matching role to sign in.`,
+        };
+      }
 
       try {
-        localStorage.removeItem(SESSION_KEY);
-        sessionStorage.removeItem(SESSION_KEY);
         if (rememberMe) {
-          localStorage.setItem(SESSION_KEY, sessionPayload);
-          localStorage.setItem(REMEMBER_EMAIL_KEY, cleanId);
+          localStorage.setItem(REMEMBER_EMAIL_KEY, identifier.trim());
         } else {
-          // Maintain session across page refreshes in the active tab only
-          sessionStorage.setItem(SESSION_KEY, sessionPayload);
           localStorage.removeItem(REMEMBER_EMAIL_KEY);
         }
       } catch {
-        // Ignore storage quota errors in restricted environments
+        showToast({
+          type: 'warning',
+          title: 'Identifier not remembered',
+          message: 'Your secure sign-in succeeded, but this browser could not save the identifier.',
+        });
       }
 
-      setCurrentUser(safeUser);
+      setCurrentUser(user);
+      setSessionError('');
       showToast({
         type: 'success',
-        title: `Welcome, ${safeUser.name}`,
-        message: `Signed in as ${safeUser.roleLabel}.`,
+        title: `Welcome, ${user.name}`,
+        message: `Signed in as ${user.role === 'admin' ? 'Group Leader (Admin)' : 'Member'}.`,
       });
+      return { success: true, user };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.message || 'Sign-in failed. Please try again.',
+      };
+    }
+  }, [showToast]);
 
-      return { success: true, user: safeUser };
-    },
-    [showToast]
-  );
-
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    let logoutError;
     try {
-      localStorage.removeItem(SESSION_KEY);
-      sessionStorage.removeItem(SESSION_KEY);
-    } catch {
-      // Ignore storage errors
+      await apiPost('/auth/logout');
+    } catch (error) {
+      logoutError = error;
     }
     setCurrentUser(null);
-    showToast({
-      type: 'info',
-      title: 'Signed Out',
-      message: 'Your demo session has been cleared.',
-    });
+    if (logoutError) {
+      showToast({
+        type: 'error',
+        title: 'Could not confirm sign out',
+        message: logoutError.message,
+      });
+    } else {
+      showToast({
+        type: 'info',
+        title: 'Signed Out',
+        message: 'Your session has been cleared.',
+      });
+    }
   }, [showToast]);
 
   const value = {
     currentUser,
+    authLoading,
+    sessionError,
     isAuthenticated: Boolean(currentUser),
     isAdmin: currentUser?.role === 'admin',
     isMember: currentUser?.role === 'member',

@@ -13,9 +13,9 @@ export function MemberLayout() {
   const { settings } = useSHG();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
-  const handleConfirmLogout = () => {
+  const handleConfirmLogout = async () => {
     setLogoutConfirmOpen(false);
-    logout();
+    await logout();
     navigate('/login', { replace: true });
   };
 
@@ -47,7 +47,7 @@ export function MemberLayout() {
                   {currentUser?.name}
                 </p>
                 <p className="text-[10px] text-white/65">
-                  {currentUser?.memberId} · Member
+                  Member account
                 </p>
               </div>
             </div>
