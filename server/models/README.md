@@ -65,3 +65,29 @@ MongoDB transaction that increments the group's `loanDisbursementLockVersion`,
 recalculates the pool inside the transaction, and inserts the loan atomically.
 The unique partial index `loan_idempotency_group_user_unique` scopes replay
 protection to group and disbursing admin.
+
+## Repayments API
+
+Authenticated admins can record repayments at `POST /api/repayments` with a
+loan code or ObjectId as `loanId`, a positive INR `amount`, a `YYYY-MM-DD`
+`date`, and optional `paymentMethod` and `remarks` (also accepted as `notes`).
+The authenticated group and admin are applied server-side. Repayments are
+stored in integer paise, are append-only, and reduce principal only; interest
+is not accrued. Outstanding principal is calculated from the original loan,
+repayments, and applicable corrections. A repayment that clears the balance
+sets the loan status to `closed`.
+
+The endpoint requires a UUID v4 `Idempotency-Key`. The key and SHA-256 hash of
+the canonical validated request are stored with the repayment. Replays with the
+same payload return the original record; key reuse with a different payload
+returns HTTP 409. The unique partial compound index
+`repayment_idempotency_group_user_unique` covers `{ groupId, recordedBy,
+idempotencyKey }`. Creation runs in a MongoDB transaction and acquires the same
+per-group financial lock used for loan disbursements, serializing concurrent
+financial writes for that group.
+
+`GET /api/repayments` and `GET /api/repayments/:id` are group-scoped for admins;
+member accounts can only see their own repayment records. Repayment history
+for one loan is available at `GET /api/loans/:id/repayments`, with the same
+admin-group and member-ownership restrictions. Lists accept `page`, `limit`,
+and applicable loan, member, payment-method, and date-range filters.

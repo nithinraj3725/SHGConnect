@@ -4,6 +4,7 @@ import {
   getLoan,
   listLoans,
 } from '../controllers/loanController.js';
+import { listLoanRepayments } from '../controllers/repaymentController.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireAdmin } from '../middleware/authorize.js';
 import {
@@ -12,18 +13,26 @@ import {
   validateLoanIdentifier,
   validateLoanListQuery,
 } from '../validators/loanValidators.js';
+import { validateLoanRepaymentsQuery } from '../validators/repaymentValidators.js';
 
 const router = Router();
 
-router.use(authenticate, requireAdmin);
+router.use(authenticate);
 
 router.post(
   '/',
+  requireAdmin,
   validateLoanIdempotencyKey,
   validateCreateLoan,
   createLoan
 );
-router.get('/', validateLoanListQuery, listLoans);
-router.get('/:id', validateLoanIdentifier, getLoan);
+router.get('/', requireAdmin, validateLoanListQuery, listLoans);
+router.get(
+  '/:id/repayments',
+  validateLoanIdentifier,
+  validateLoanRepaymentsQuery,
+  listLoanRepayments
+);
+router.get('/:id', requireAdmin, validateLoanIdentifier, getLoan);
 
 export default router;

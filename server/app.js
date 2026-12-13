@@ -8,6 +8,7 @@ import authRoutes from './routes/auth.routes.js';
 import contributionRoutes from './routes/contribution.routes.js';
 import loanRoutes from './routes/loan.routes.js';
 import memberRoutes from './routes/member.routes.js';
+import repaymentRoutes from './routes/repayment.routes.js';
 import { csrfProtection } from './middleware/csrfProtection.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFound } from './middleware/notFound.js';
@@ -45,6 +46,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/members', memberRoutes);
 app.use('/api/contributions', contributionRoutes);
 app.use('/api/loans', loanRoutes);
+app.use('/api/repayments', repaymentRoutes);
 app.use('/api', healthRoutes);
 
 app.use(notFound);

@@ -3,12 +3,12 @@ import mongoose from 'mongoose';
 import {
   Contribution,
   Correction,
-  Group,
   Loan,
   Member,
   Repayment,
 } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
+import { acquireGroupFinancialLock } from './groupFinancialLock.js';
 import { findMemberForUser } from './memberService.js';
 import {
   calculateGroupFinancials,
@@ -197,20 +197,6 @@ function nextCodeSequence(loans) {
   return highestSequence + 1;
 }
 
-async function ensureGroupDisbursementLock(groupId, session) {
-  // Conflicting same-group transactions retry after writing this shared field.
-  const result = await Group.updateOne(
-    { _id: groupId, isActive: true },
-    { $inc: { loanDisbursementLockVersion: 1 } },
-    { session }
-  );
-  if (result.matchedCount === 1) return;
-
-  const group = await Group.findById(groupId).session(session).select('isActive').lean();
-  if (!group) throw new AppError(404, 'Group not found.');
-  throw new AppError(409, 'The group is inactive.');
-}
-
 function formatReplay(existing, hash) {
   if (existing.requestHash !== hash) {
     throw new AppError(
@@ -262,7 +248,7 @@ export async function createLoan({
           return;
         }
 
-        await ensureGroupDisbursementLock(groupId, session);
+        await acquireGroupFinancialLock(groupId, session);
 
         const member = await Member.findOne(
           memberFilter(groupId, loanInput.memberIdentifier)
