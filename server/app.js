@@ -1,0 +1,51 @@
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import express from 'express';
+import { rateLimit } from 'express-rate-limit';
+import helmet from 'helmet';
+import { config } from './config/env.js';
+import authRoutes from './routes/auth.routes.js';
+import contributionRoutes from './routes/contribution.routes.js';
+import memberRoutes from './routes/member.routes.js';
+import { csrfProtection } from './middleware/csrfProtection.js';
+import { errorHandler } from './middleware/errorHandler.js';
+import { notFound } from './middleware/notFound.js';
+import healthRoutes from './routes/health.routes.js';
+
+const app = express();
+const apiRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+});
+
+app.use(helmet());
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || config.clientOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      const error = new Error('Origin is not allowed by the CORS policy.');
+      error.statusCode = 403;
+      return callback(error);
+    },
+    credentials: true,
+  })
+);
+app.use(express.json({ limit: '10kb' }));
+app.use(cookieParser());
+
+app.use('/api', csrfProtection);
+app.use('/api', apiRateLimit);
+app.use('/api/auth', authRoutes);
+app.use('/api/members', memberRoutes);
+app.use('/api/contributions', contributionRoutes);
+app.use('/api', healthRoutes);
+
+app.use(notFound);
+app.use(errorHandler);
+
+export default app;

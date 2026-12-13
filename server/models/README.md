@@ -1,0 +1,49 @@
+# Database model conventions
+
+## Money
+
+Financial amounts are stored as integer paise in `amountPaise` or
+`principalAmountPaise`. Convert an existing frontend INR amount to paise by
+multiplying by 100, and convert stored paise to the frontend's INR amount by
+dividing by 100. For example, ₹500.00 is stored as `50000`. Integer paise avoids
+binary floating-point rounding in financial records.
+
+## Corrections
+
+`amountPaise` is signed and cannot be zero. A positive contribution correction
+increases savings; a negative one decreases savings. A positive loan correction
+increases principal; a negative one decreases principal. A positive repayment
+correction increases repayments (and therefore reduces outstanding principal);
+a negative one reverses repayment credit. Corrections reference the original
+record using `referenceModel` and ObjectId `referenceId`, and are append-only.
+
+## Frontend field mapping
+
+- Member `memberCode` / `name` map to frontend `id` / `fullName`.
+- Contribution `contributionCode` / `contributionDate` / `notes` map to `id` /
+  `date` / `remarks`.
+- Loan `loanCode` / `transactionCode` map to `id` / `txId`; `term.durationMonths`
+  and `term.emiFrequency` map to the corresponding frontend fields.
+- Repayment `repaymentCode` / `repaymentDate` / `notes` map to `id` / `date` /
+  `remarks`.
+- Correction `correctionCode`, `transactionType`, and `referenceId` map to the
+  correction identifier, existing correction category, and original transaction
+  reference. ObjectId references must be resolved to their public codes in the
+  API response adapter.
+
+Member `weeklyContributionAmountPaise` and `groupRole` preserve the mock
+member's weekly pledge and group position. Payment-method enums use the labels
+already present in the frontend records.
+
+## Contributions API
+
+The admin contribution endpoints accept a member code or ObjectId as `memberId`,
+an INR `amount`, a `YYYY-MM-DD` `date`, and optional `paymentMethod` and
+`remarks` (also accepted as `notes`). The API derives the group and recorder
+from the authenticated admin, converts INR to integer paise, and only records
+contributions for active members in that group. Contributions are append-only;
+planned weekly contribution amounts on members are not savings transactions.
+POST requests require a client-generated UUID v4 `Idempotency-Key`. The key is
+scoped to the authenticated group and admin, and is stored with a SHA-256 hash
+of the canonical validated payload. Replays with the same payload return the
+original contribution; reusing a key with a different payload returns HTTP 409.

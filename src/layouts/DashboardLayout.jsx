@@ -1,0 +1,65 @@
+import { useState } from 'react';
+import { Outlet, useNavigate } from 'react-router-dom';
+import { Sidebar } from '../components/layout/Sidebar';
+import { Topbar } from '../components/layout/Topbar';
+import { GlobalQuickModals } from '../components/modals/GlobalQuickModals';
+import { ConfirmDialog } from '../components/ui/Modal';
+import { useSHG } from '../context/SHGContext';
+import { useAuth } from '../context/AuthContext';
+
+export function DashboardLayout() {
+  const { settings } = useSHG();
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+
+  const handleLogout = () => {
+    setLogoutConfirmOpen(false);
+    logout();
+    navigate('/login', { replace: true });
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F6F4ED] text-[#26352F]">
+      <Sidebar
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((collapsed) => !collapsed)}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        onRequestLogout={() => setLogoutConfirmOpen(true)}
+      />
+
+      <div
+        className={`flex min-h-screen flex-col transition-all duration-200 ${
+          sidebarCollapsed ? 'lg:pl-[72px]' : 'lg:pl-[252px]'
+        }`}
+      >
+        <Topbar
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onRequestLogout={() => setLogoutConfirmOpen(true)}
+        />
+
+        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-[1440px]">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+
+      <GlobalQuickModals />
+
+      <ConfirmDialog
+        isOpen={logoutConfirmOpen}
+        onClose={() => setLogoutConfirmOpen(false)}
+        onConfirm={handleLogout}
+        title="Sign Out of SHGConnect"
+        message={`Are you sure you want to sign out from ${settings.groupName}?`}
+        confirmLabel="Sign Out"
+        cancelLabel="Stay Signed In"
+      />
+    </div>
+  );
+}
