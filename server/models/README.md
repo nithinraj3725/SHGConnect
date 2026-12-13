@@ -91,3 +91,22 @@ member accounts can only see their own repayment records. Repayment history
 for one loan is available at `GET /api/loans/:id/repayments`, with the same
 admin-group and member-ownership restrictions. Lists accept `page`, `limit`,
 and applicable loan, member, payment-method, and date-range filters.
+
+## Unified ledger
+
+`GET /api/ledger` is admin-only and combines persisted contributions, loan
+disbursements, repayments, and corrections for the authenticated admin's group.
+It accepts `page`, `limit`, `sort` (`asc` or `desc` by transaction date),
+`memberId`, `type` (`contribution`, `loan`, `repayment`, or `correction`),
+`from`, `to`, and member `search` filters. Unknown query parameters are rejected.
+Entries are read from their original financial records; the endpoint does not
+store or maintain a duplicate ledger or financial balance. Its `summary` uses
+integer-paise calculations over completed contribution records and applicable
+corrections, less outstanding principal. Planned weekly contributions and
+interest accrual are excluded.
+
+`GET /api/members/:id/ledger` reuses the member statement's ledger rows and
+summary. Admins are restricted to their group, and member sessions are
+restricted to their own ledger. Corrections are associated with a member through
+their referenced contribution, loan, or repayment, including when a correction
+does not store a `memberId`.

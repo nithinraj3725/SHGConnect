@@ -236,11 +236,17 @@ function buildStatementRows({ member, contributions, loans, repayments, correcti
 
   const contributionRows = contributions.map((contribution) => ({
     id: financialCode(contribution, 'contributionCode'),
+    transactionId: idString(contribution._id),
+    transactionCode: financialCode(contribution, 'contributionCode'),
     memberId: memberCode,
+    memberCode,
+    memberObjectId: idString(member._id),
     memberName: member.name,
     type: 'Contribution',
+    transactionType: 'Contribution',
     amount: contribution.amountPaise / 100,
     date: dateOnly(contribution.contributionDate),
+    transactionDate: dateOnly(contribution.contributionDate),
     recordedBy: publicName(contribution.recordedBy),
     paymentMethod: contribution.paymentMethod,
     status: 'Completed',
@@ -249,11 +255,17 @@ function buildStatementRows({ member, contributions, loans, repayments, correcti
   }));
   const loanRows = loans.map((loan) => ({
     id: financialCode(loan, 'transactionCode'),
+    transactionId: idString(loan._id),
+    transactionCode: financialCode(loan, 'transactionCode'),
     memberId: memberCode,
+    memberCode,
+    memberObjectId: idString(member._id),
     memberName: member.name,
     type: 'Loan Disbursement',
+    transactionType: 'Loan Disbursement',
     amount: loan.principalAmountPaise / 100,
     date: dateOnly(loan.issueDate),
+    transactionDate: dateOnly(loan.issueDate),
     recordedBy: publicName(loan.disbursedBy),
     paymentMethod: loan.paymentMethod || 'Bank Transfer',
     status: 'Disbursed',
@@ -265,11 +277,17 @@ function buildStatementRows({ member, contributions, loans, repayments, correcti
     const publicLoanId = loanCodeById.get(loanId) || loanId;
     return {
       id: financialCode(repayment, 'repaymentCode'),
+      transactionId: idString(repayment._id),
+      transactionCode: financialCode(repayment, 'repaymentCode'),
       memberId: memberCode,
+      memberCode,
+      memberObjectId: idString(member._id),
       memberName: member.name,
       type: 'Repayment',
+      transactionType: 'Repayment',
       amount: repayment.amountPaise / 100,
       date: dateOnly(repayment.repaymentDate),
+      transactionDate: dateOnly(repayment.repaymentDate),
       recordedBy: publicName(repayment.recordedBy),
       paymentMethod: repayment.paymentMethod,
       status: 'Completed',
@@ -279,11 +297,17 @@ function buildStatementRows({ member, contributions, loans, repayments, correcti
   });
   const correctionRows = corrections.map((correction) => ({
     id: financialCode(correction, 'correctionCode'),
+    transactionId: idString(correction._id),
+    transactionCode: financialCode(correction, 'correctionCode'),
     memberId: memberCode,
+    memberCode,
+    memberObjectId: idString(member._id),
     memberName: member.name,
     type: 'Correction',
+    transactionType: 'Correction',
     amount: correction.amountPaise / 100,
     date: dateOnly(correction.correctionDate),
+    transactionDate: dateOnly(correction.correctionDate),
     recordedBy: publicName(correction.createdBy),
     paymentMethod: 'Ledger Adjustment',
     status: 'Posted',
@@ -353,7 +377,7 @@ export async function getMemberStatement({ identifier, user }) {
   const groupId = user.groupId;
   const memberId = member._id;
 
-  const [contributions, loans, repayments, corrections] = await Promise.all([
+  const [contributions, loans, repayments] = await Promise.all([
     Contribution.find({ groupId, memberId })
       .populate('recordedBy', 'name')
       .sort({ contributionDate: -1, _id: -1 })
@@ -367,12 +391,35 @@ export async function getMemberStatement({ identifier, user }) {
       .populate('loanId', 'loanCode')
       .sort({ repaymentDate: -1, _id: -1 })
       .lean(),
-    Correction.find({ groupId, memberId })
-      .populate('createdBy', 'name')
-      .populate('referenceId')
-      .sort({ correctionDate: -1, _id: -1 })
-      .lean(),
   ]);
+
+  const correctionReferences = [];
+  if (contributions.length > 0) {
+    correctionReferences.push({
+      referenceModel: 'Contribution',
+      referenceId: { $in: contributions.map((item) => item._id) },
+    });
+  }
+  if (loans.length > 0) {
+    correctionReferences.push({
+      referenceModel: 'Loan',
+      referenceId: { $in: loans.map((item) => item._id) },
+    });
+  }
+  if (repayments.length > 0) {
+    correctionReferences.push({
+      referenceModel: 'Repayment',
+      referenceId: { $in: repayments.map((item) => item._id) },
+    });
+  }
+  const corrections =
+    correctionReferences.length === 0
+      ? []
+      : await Correction.find({ groupId, $or: correctionReferences })
+          .populate('createdBy', 'name')
+          .populate('referenceId')
+          .sort({ correctionDate: -1, _id: -1 })
+          .lean();
 
   return {
     member: publicMember(member),

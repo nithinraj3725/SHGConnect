@@ -50,3 +50,18 @@ export async function getMemberStatement(request, response) {
   });
   response.status(200).json({ status: 'success', data: statement });
 }
+
+export async function getMemberLedger(request, response) {
+  const statement = await getMemberStatementRecord({
+    identifier: request.validatedMemberIdentifier,
+    user: request.user,
+  });
+  response.status(200).json({
+    status: 'success',
+    data: {
+      member: statement.member,
+      entries: statement.ledger,
+      summary: statement.summary,
+    },
+  });
+}

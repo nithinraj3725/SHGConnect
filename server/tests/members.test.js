@@ -448,8 +448,10 @@ test('member statement returns scoped contribution, loan, and repayment history'
   assert.equal(statement.summary.totalOutstandingLoan, 150);
   assert.equal(statement.ledger.length, 3);
   assert.equal(filters.length, 4);
-  assert.ok(filters.every((filter) =>
+  assert.ok(filters.slice(0, 3).every((filter) =>
     filter.groupId.toString() === groupId.toString() &&
     filter.memberId.toString() === ownMemberId.toString()
   ));
+  assert.equal(filters[3].groupId.toString(), groupId.toString());
+  assert.equal(filters[3].$or.length, 3);
 });

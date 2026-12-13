@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   createMember,
   getMember,
+  getMemberLedger,
   getMemberStatement,
   listMembers,
   updateMember,
@@ -16,6 +17,7 @@ import {
   validateUpdateMember,
 } from '../validators/memberValidators.js';
 import { validateMemberLoansQuery } from '../validators/loanValidators.js';
+import { validateMemberLedgerQuery } from '../validators/ledgerValidators.js';
 
 const router = Router();
 
@@ -23,6 +25,12 @@ router.use(authenticate);
 
 router.post('/', requireAdmin, validateCreateMember, createMember);
 router.get('/', requireAdmin, validateMemberListQuery, listMembers);
+router.get(
+  '/:id/ledger',
+  validateMemberLedgerQuery,
+  validateMemberIdentifier,
+  getMemberLedger
+);
 router.get('/:id/statement', validateMemberIdentifier, getMemberStatement);
 router.get(
   '/:id/loans',

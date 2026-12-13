@@ -5,6 +5,28 @@ function idString(value) {
   return value == null ? null : String(value);
 }
 
+export function calculateLoanFinancialsFromTotals({
+  originalPrincipalPaise,
+  principalAdjustmentsPaise = 0,
+  repaymentPaise = 0,
+  repaymentAdjustmentsPaise = 0,
+}) {
+  const principalPaise = Math.max(
+    0,
+    originalPrincipalPaise + principalAdjustmentsPaise
+  );
+  const repaidPaise = Math.max(
+    0,
+    repaymentPaise + repaymentAdjustmentsPaise
+  );
+
+  return {
+    principalPaise,
+    repaidPaise,
+    outstandingPaise: Math.max(0, principalPaise - repaidPaise),
+  };
+}
+
 export function calculateLoanFinancials(loan, repayments, corrections) {
   const loanId = idString(loan._id);
   const principalAdjustments = corrections
@@ -27,32 +49,46 @@ export function calculateLoanFinancials(loan, repayments, corrections) {
         loanRepaymentIds.has(idString(correction.referenceId))
     )
     .reduce((sum, correction) => sum + correction.amountPaise, 0);
-  const principalPaise = Math.max(
-    0,
-    loan.principalAmountPaise + principalAdjustments
-  );
-  const repaidPaise = Math.max(
-    0,
-    loanRepayments.reduce((sum, repayment) => sum + repayment.amountPaise, 0) +
-      repaymentAdjustments
-  );
 
-  return {
-    principalPaise,
-    repaidPaise,
-    outstandingPaise: Math.max(0, principalPaise - repaidPaise),
-  };
+  return calculateLoanFinancialsFromTotals({
+    originalPrincipalPaise: loan.principalAmountPaise,
+    principalAdjustmentsPaise: principalAdjustments,
+    repaymentPaise: loanRepayments.reduce(
+      (sum, repayment) => sum + repayment.amountPaise,
+      0
+    ),
+    repaymentAdjustmentsPaise: repaymentAdjustments,
+  });
+}
+
+export function calculateSavingsPaiseFromTotals({
+  contributionsPaise,
+  contributionAdjustmentsPaise = 0,
+}) {
+  return Math.max(
+    0,
+    contributionsPaise + contributionAdjustmentsPaise
+  );
 }
 
 export function calculateSavingsPaise(contributions, corrections) {
-  const contributionAdjustments = corrections
+  const contributionAdjustmentsPaise = corrections
     .filter((correction) => correction.transactionType === 'contribution')
     .reduce((sum, correction) => sum + correction.amountPaise, 0);
-  return Math.max(
-    0,
-    contributions.reduce((sum, contribution) => sum + contribution.amountPaise, 0) +
-      contributionAdjustments
-  );
+  return calculateSavingsPaiseFromTotals({
+    contributionsPaise: contributions.reduce(
+      (sum, contribution) => sum + contribution.amountPaise,
+      0
+    ),
+    contributionAdjustmentsPaise,
+  });
+}
+
+export function calculateAvailablePoolPaise({
+  totalSavingsPaise,
+  totalOutstandingLoanPaise,
+}) {
+  return totalSavingsPaise - totalOutstandingLoanPaise;
 }
 
 export function calculateGroupFinancials({
@@ -71,6 +107,9 @@ export function calculateGroupFinancials({
   return {
     totalSavingsPaise,
     totalOutstandingLoanPaise,
-    availablePoolPaise: totalSavingsPaise - totalOutstandingLoanPaise,
+    availablePoolPaise: calculateAvailablePoolPaise({
+      totalSavingsPaise,
+      totalOutstandingLoanPaise,
+    }),
   };
 }
