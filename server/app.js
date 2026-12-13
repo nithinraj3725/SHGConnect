@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import { config } from './config/env.js';
 import authRoutes from './routes/auth.routes.js';
 import contributionRoutes from './routes/contribution.routes.js';
+import loanRoutes from './routes/loan.routes.js';
 import memberRoutes from './routes/member.routes.js';
 import { csrfProtection } from './middleware/csrfProtection.js';
 import { errorHandler } from './middleware/errorHandler.js';
@@ -43,6 +44,7 @@ app.use('/api', apiRateLimit);
 app.use('/api/auth', authRoutes);
 app.use('/api/members', memberRoutes);
 app.use('/api/contributions', contributionRoutes);
+app.use('/api/loans', loanRoutes);
 app.use('/api', healthRoutes);
 
 app.use(notFound);

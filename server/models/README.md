@@ -47,3 +47,21 @@ POST requests require a client-generated UUID v4 `Idempotency-Key`. The key is
 scoped to the authenticated group and admin, and is stored with a SHA-256 hash
 of the canonical validated payload. Replays with the same payload return the
 original contribution; reusing a key with a different payload returns HTTP 409.
+
+## Loans API
+
+The admin loan endpoint accepts a member code or ObjectId as `memberId`, an INR
+`amount`, `issueDate`, `durationMonths`, `emiFrequency`, and `purpose`. It also
+accepts the existing frontend's optional `interestRate`, `paymentMethod`, and
+`notes` fields. The group and disbursing admin always come from authentication.
+Amounts are converted to integer paise; interest rate is stored as metadata and
+does not accrue or change principal. If `dueDate` is omitted, it is derived from
+the issue date and duration.
+
+The available pool is calculated from recorded contributions and contribution
+corrections, less outstanding principal calculated from loans, repayments, and
+their corrections. A UUID v4 `Idempotency-Key` is required. Loan creation uses a
+MongoDB transaction that increments the group's `loanDisbursementLockVersion`,
+recalculates the pool inside the transaction, and inserts the loan atomically.
+The unique partial index `loan_idempotency_group_user_unique` scopes replay
+protection to group and disbursing admin.

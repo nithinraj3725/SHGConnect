@@ -9,6 +9,7 @@
     "test:models": "node scripts/validate-models.js",
     "test:auth": "node --test tests/auth.test.js",
     "test:contributions": "node --test tests/contributions.test.js tests/contributions.idempotency.test.js",
+    "test:loans": "node --test tests/loans.test.js",
     "bootstrap:admin": "node scripts/bootstrap-admin.js"
   },
   "keywords": [],

@@ -1,4 +1,8 @@
 import { Correction, Contribution, Group, Loan, Member, Repayment } from '../models/index.js';
+import {
+  calculateLoanFinancials,
+  calculateSavingsPaise,
+} from './financialCalculations.js';
 import { AppError } from '../utils/AppError.js';
 
 const MEMBER_CODE_ATTEMPTS = 5;
@@ -112,7 +116,7 @@ function requireOwnMember(member, user) {
   }
 }
 
-async function findMemberForUser(identifier, user) {
+export async function findMemberForUser(identifier, user) {
   if (!user.groupId) {
     throw new AppError(403, 'Authenticated user is not associated with a group.');
   }
@@ -218,45 +222,6 @@ function referenceCode(correction) {
   return reference[fields[correction.transactionType]] || idString(reference._id);
 }
 
-function calculateLoanFinancials(loan, repayments, corrections) {
-  const loanId = idString(loan._id);
-  const principalAdjustments = corrections
-    .filter(
-      (correction) =>
-        correction.transactionType === 'loan' &&
-        idString(correction.referenceId) === loanId
-    )
-    .reduce((sum, correction) => sum + correction.amountPaise, 0);
-  const loanRepayments = repayments.filter(
-    (repayment) => idString(repayment.loanId) === loanId
-  );
-  const loanRepaymentIds = new Set(
-    loanRepayments.map((repayment) => idString(repayment._id))
-  );
-  const repaymentAdjustments = corrections
-    .filter(
-      (correction) =>
-        correction.transactionType === 'repayment' &&
-        loanRepaymentIds.has(idString(correction.referenceId))
-    )
-    .reduce((sum, correction) => sum + correction.amountPaise, 0);
-  const principalPaise = Math.max(
-    0,
-    loan.principalAmountPaise + principalAdjustments
-  );
-  const repaidPaise = Math.max(
-    0,
-    loanRepayments.reduce((sum, repayment) => sum + repayment.amountPaise, 0) +
-      repaymentAdjustments
-  );
-
-  return {
-    principalPaise,
-    repaidPaise,
-    outstandingPaise: Math.max(0, principalPaise - repaidPaise),
-  };
-}
-
 function buildStatementRows({ member, contributions, loans, repayments, corrections }) {
   const memberCode = member.memberCode;
   const loanCodeById = new Map(
@@ -336,14 +301,7 @@ function buildStatementRows({ member, contributions, loans, repayments, correcti
     return right.id.localeCompare(left.id);
   });
 
-  const contributionAdjustments = corrections
-    .filter((correction) => correction.transactionType === 'contribution')
-    .reduce((sum, correction) => sum + correction.amountPaise, 0);
-  const totalSavingsPaise = Math.max(
-    0,
-    contributions.reduce((sum, item) => sum + item.amountPaise, 0) +
-      contributionAdjustments
-  );
+  const totalSavingsPaise = calculateSavingsPaise(contributions, corrections);
   const repaymentAdjustments = corrections
     .filter((correction) => correction.transactionType === 'repayment')
     .reduce((sum, correction) => sum + correction.amountPaise, 0);

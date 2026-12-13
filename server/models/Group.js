@@ -35,6 +35,12 @@ const groupSchema = new mongoose.Schema(
       default: true,
       required: true,
     },
+    loanDisbursementLockVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
+      required: true,
+    },
   },
   { timestamps: true, strict: 'throw' }
 );
