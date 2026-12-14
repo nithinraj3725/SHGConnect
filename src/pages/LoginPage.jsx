@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
@@ -16,10 +16,13 @@ import { getHomeRouteForRole } from '../components/auth/ProtectedRoute';
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login, sessionError } = useAuth();
 
-  const [role, setRole] = useState('admin');
-  const [identifier, setIdentifier] = useState(() => getRememberedIdentifier());
+  const [role, setRole] = useState(location.state?.registeredEmail ? 'member' : 'admin');
+  const [identifier, setIdentifier] = useState(
+    () => location.state?.registeredEmail || getRememberedIdentifier()
+  );
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -84,6 +87,12 @@ export function LoginPage() {
                 Sign in to manage your group&apos;s finances.
               </p>
             </div>
+
+            {location.state?.registrationSuccess && (
+              <div role="status" className="mt-4 rounded-xl border border-[#32866A]/25 bg-[#32866A]/8 px-3.5 py-3 text-xs text-[#123D35]">
+                Account created successfully. Sign in with your email and password.
+              </div>
+            )}
 
             {/* Role Selector */}
             <div className="mt-6">
@@ -252,6 +261,13 @@ export function LoginPage() {
                 <ArrowRight className="h-4 w-4 text-[#C6A66B]" />
               </button>
             </form>
+
+            <p className="mt-5 text-center text-xs text-[#77817A]">
+              New member?{' '}
+              <Link to="/register" className="font-semibold text-[#123D35] hover:underline">
+                Create an account
+              </Link>
+            </p>
 
             {sessionError && (
               <div

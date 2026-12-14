@@ -164,7 +164,7 @@ export function TransactionsPage() {
       <div className="flex items-start gap-3 rounded-2xl border border-[#C6A66B]/35 bg-white px-4 py-3 text-xs text-[#26352F]">
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#C6A66B]" />
         <p>
-          <strong>Financial Transparency Policy:</strong> Historical financial transactions cannot be permanently deleted. Any errors or reversals must be posted as a separate <strong>Correction Entry</strong> linked to the original transaction ID.
+          <strong>Financial Transparency Policy:</strong> Historical transactions are immutable. Correction entry recording is not connected in this demo, so no corrections can be posted here.
         </p>
       </div>
 

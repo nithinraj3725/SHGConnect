@@ -40,3 +40,21 @@ export async function getMemberLedger(identifier, options = {}) {
   );
   return response.data;
 }
+
+export async function createMemberAccount(identifier, account, options = {}) {
+  const response = await apiPost(
+    `/members/${encodeURIComponent(identifier)}/account`,
+    account,
+    options
+  );
+  return response.data;
+}
+
+export async function resetMemberAccountPassword(identifier, password, options = {}) {
+  const response = await apiPatch(
+    `/members/${encodeURIComponent(identifier)}/account/password`,
+    { password },
+    options
+  );
+  return response;
+}

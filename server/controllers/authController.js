@@ -1,10 +1,11 @@
 import { config } from '../config/env.js';
 import { authenticateCredentials, toPublicUser } from '../services/authService.js';
+import { registerMember as registerMemberRecord } from '../services/memberService.js';
 
 const cookieOptions = {
   httpOnly: true,
   secure: config.environment === 'production',
-  sameSite: 'lax',
+  sameSite: config.environment === 'production' ? 'none' : 'lax',
   path: '/',
 };
 
@@ -19,6 +20,16 @@ export async function login(request, response) {
   response.status(200).json({
     status: 'success',
     user: result.user,
+  });
+}
+
+export async function registerMember(request, response) {
+  const result = await registerMemberRecord(request.validatedMemberRegistration);
+  response.status(201).json({
+    status: 'success',
+    message: 'Your member account has been created. You can now sign in.',
+    member: result.member,
+    user: toPublicUser(result.user),
   });
 }
 

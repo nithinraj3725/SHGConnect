@@ -137,7 +137,10 @@ function signedCookieFor(user) {
 }
 
 test('admin login derives role from the database and omits password hash', async () => {
-  const response = await login(admin.email, adminPassword, 'member');
+  const response = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email: admin.email, password: adminPassword },
+  });
   const body = await response.json();
 
   assert.equal(response.status, 200);
@@ -147,13 +150,16 @@ test('admin login derives role from the database and omits password hash', async
 
   const cookie = response.headers.get('set-cookie');
   assert.match(cookie, /HttpOnly/i);
-  assert.match(cookie, /SameSite=Lax/i);
+  assert.match(cookie, /SameSite=None/i);
   assert.match(cookie, /Path=\//i);
   assert.doesNotMatch(cookie, /passwordHash/i);
 });
 
-test('member can log in by phone despite a supplied admin role', async () => {
-  const response = await login('+91 90000 10002', memberPassword, 'admin');
+test('created member account can log in by phone despite a supplied admin role', async () => {
+  const response = await request('/api/auth/login', {
+    method: 'POST',
+    body: { phone: '+91 90000 10002', password: memberPassword, role: 'admin' },
+  });
   const body = await response.json();
 
   assert.equal(response.status, 200);
@@ -165,10 +171,11 @@ test('production authentication cookies are Secure', async () => {
   const response = await login(admin.email, adminPassword);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('set-cookie'), /;\s*Secure(?:;|$)/i);
+  assert.match(response.headers.get('set-cookie'), /SameSite=None/i);
 });
 
-test('wrong password and unknown account return the same generic response', async () => {
-  const wrongPassword = await login(admin.email, randomBytes(24).toString('hex'));
+test('invalid member password and unknown account return the same generic response', async () => {
+  const wrongPassword = await login(member.email, randomBytes(24).toString('hex'));
   const unknownAccount = await login('missing-auth-test@example.test', randomBytes(24).toString('hex'));
   const wrongBody = await wrongPassword.json();
   const unknownBody = await unknownAccount.json();
@@ -178,9 +185,21 @@ test('wrong password and unknown account return the same generic response', asyn
   assert.equal(wrongBody.message, unknownBody.message);
 });
 
-test('malformed phone identifiers are rejected before credential lookup', async () => {
-  const response = await login('1234abc567890', adminPassword);
+test('invalid email identifiers are rejected before credential lookup', async () => {
+  const response = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'not-an-email', password: adminPassword },
+  });
   assert.equal(response.status, 400);
+});
+
+test('missing login identifier is rejected', async () => {
+  const missingIdentifier = await request('/api/auth/login', {
+    method: 'POST',
+    body: { password: adminPassword },
+  });
+
+  assert.equal(missingIdentifier.status, 400);
 });
 
 test('inactive account cannot log in', async () => {
@@ -251,7 +270,7 @@ test('logout clears the authentication cookie', async () => {
   assert.equal(response.status, 200);
   assert.equal(body.status, 'success');
   assert.match(setCookie, /HttpOnly/i);
-  assert.match(setCookie, /SameSite=Lax/i);
+  assert.match(setCookie, /SameSite=None/i);
   assert.match(setCookie, /Expires=Thu, 01 Jan 1970/i);
 });
 

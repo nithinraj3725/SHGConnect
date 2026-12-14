@@ -1,8 +1,10 @@
 import {
   createMember as createMemberRecord,
+  createMemberAccount as createMemberAccountRecord,
   getMember as getMemberRecord,
   getMemberStatement as getMemberStatementRecord,
   listMembers as listMemberRecords,
+  resetMemberAccountPassword as resetMemberAccountPasswordRecord,
   updateMember as updateMemberRecord,
 } from '../services/memberService.js';
 
@@ -12,6 +14,27 @@ export async function createMember(request, response) {
     memberInput: request.validatedMember,
   });
   response.status(201).json({ status: 'success', data: member });
+}
+
+export async function createMemberAccount(request, response) {
+  const account = await createMemberAccountRecord({
+    identifier: request.validatedMemberIdentifier,
+    groupId: request.user.groupId,
+    accountInput: request.validatedMemberAccount,
+  });
+  response.status(201).json({ status: 'success', data: account });
+}
+
+export async function resetMemberAccountPassword(request, response) {
+  await resetMemberAccountPasswordRecord({
+    identifier: request.validatedMemberIdentifier,
+    groupId: request.user.groupId,
+    password: request.validatedMemberAccountPassword.password,
+  });
+  response.status(200).json({
+    status: 'success',
+    message: 'Member account password reset successfully.',
+  });
 }
 
 export async function listMembers(request, response) {

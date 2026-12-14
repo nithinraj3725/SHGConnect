@@ -83,40 +83,43 @@ export function AuthBrandPanel() {
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
             <div>
               <p className="text-[10px] font-semibold tracking-wider text-[#C6A66B] uppercase">
-                Community Pool Integrity
+                Group Financial Overview
               </p>
               <p className="mt-0.5 text-sm font-semibold text-white">
-                Savings · Lending · Recovery
+                Live totals load after sign-in
               </p>
             </div>
             <span className="rounded-full bg-[#32866A]/25 px-2.5 py-0.5 text-[11px] font-semibold text-[#6EE7B7]">
-              100% Reconciled
+              Backend data
             </span>
           </div>
 
           <div className="mt-3.5 grid grid-cols-3 gap-3">
             <div className="rounded-xl border border-white/8 bg-white/[0.04] p-2.5">
               <p className="text-[10px] text-white/60">Group Savings</p>
-              <p className="mt-1 text-sm font-bold text-white tabular-nums">
-                ₹2,45,000
+              <p className="mt-1 text-xs font-semibold text-white">
+                View after sign-in
               </p>
             </div>
             <div className="rounded-xl border border-[#C6A66B]/25 bg-[#C6A66B]/10 p-2.5">
               <p className="text-[10px] text-[#C6A66B]">Available Pool</p>
-              <p className="mt-1 text-sm font-bold text-white tabular-nums">
-                ₹1,62,000
+              <p className="mt-1 text-xs font-semibold text-white">
+                View after sign-in
               </p>
             </div>
             <div className="rounded-xl border border-white/8 bg-white/[0.04] p-2.5">
               <p className="text-[10px] text-white/60">Recovery Rate</p>
-              <p className="mt-1 text-sm font-bold text-[#6EE7B7] tabular-nums">
-                On Track
+              <p className="mt-1 text-xs font-semibold text-[#6EE7B7]">
+                See Reports
               </p>
             </div>
           </div>
 
           {/* Minimalist SVG Growth Curve */}
           <div className="mt-3.5">
+            <p className="mb-1 text-[10px] text-white/55">
+              Decorative illustration; live analytics appear after sign-in.
+            </p>
             <svg
               viewBox="0 0 420 68"
               className="h-14 w-full"

@@ -292,3 +292,59 @@ export function validateMemberIdentifier(request, _response, next) {
     return next(error);
   }
 }
+
+export function parseMemberAccountInput(body) {
+  assertObject(body);
+  rejectUnknownFields(body, new Set(['email', 'phone', 'password']));
+
+  const password = parseAccountPassword(body.password);
+
+  let email;
+  if (body.email !== undefined && body.email !== null && body.email !== '') {
+    email = parseEmail(body.email);
+  }
+
+  let phone;
+  if (body.phone !== undefined && body.phone !== null && body.phone !== '') {
+    phone = parsePhone(body.phone);
+  }
+
+  return { email, phone, password };
+}
+
+function parseAccountPassword(value) {
+  if (typeof value !== 'string') {
+    throw new AppError(400, 'A secure password is required.');
+  }
+  if (
+    Buffer.byteLength(value, 'utf8') < 12 ||
+    Buffer.byteLength(value, 'utf8') > 72
+  ) {
+    throw new AppError(400, 'Password must be between 12 and 72 bytes.');
+  }
+  return value;
+}
+
+export function parseMemberAccountPasswordInput(body) {
+  assertObject(body);
+  rejectUnknownFields(body, new Set(['password']));
+  return { password: parseAccountPassword(body.password) };
+}
+
+export function validateMemberAccount(request, _response, next) {
+  try {
+    request.validatedMemberAccount = parseMemberAccountInput(request.body);
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export function validateMemberAccountPassword(request, _response, next) {
+  try {
+    request.validatedMemberAccountPassword = parseMemberAccountPasswordInput(request.body);
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   Calendar,
   Download,
   FileText,
   Landmark,
+  Mail,
   MapPin,
   Phone,
   PiggyBank,
@@ -24,6 +26,7 @@ import { getStatusBadge, getTransactionTypeBadge } from '../components/ui/Badge'
 import { EmptyState, LoadingState } from '../components/ui/EmptyState';
 
 export function MemberDashboardPage() {
+  const location = useLocation();
   const { currentUser } = useAuth();
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -119,6 +122,15 @@ export function MemberDashboardPage() {
 
   return (
     <div className="space-y-6">
+      {location.state?.accessDenied && (
+        <div
+          role="alert"
+          className="rounded-xl border border-[#D49B42]/30 bg-[#D49B42]/8 px-4 py-3 text-sm text-[#7D5E26]"
+        >
+          That page is not available to member accounts. Member access is read-only and limited to your own records.
+        </div>
+      )}
+
       {/* Print-Only Statement Header */}
       <div className="hidden print-only mb-4 border-b border-[#E8E9E3] pb-4">
         <h1 className="text-xl font-bold text-[#123D35]">
@@ -158,6 +170,10 @@ export function MemberDashboardPage() {
               <span className="inline-flex items-center gap-1.5 text-[#26352F]">
                 <Phone className="h-3.5 w-3.5 text-[#77817A]" />
                 {memberProfile.phone}
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[#26352F]">
+                <Mail className="h-3.5 w-3.5 text-[#77817A]" />
+                {memberProfile.email || 'No email address'}
               </span>
               <span className="inline-flex items-center gap-1.5 text-[#26352F]">
                 <Calendar className="h-3.5 w-3.5 text-[#77817A]" />

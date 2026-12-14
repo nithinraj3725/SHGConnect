@@ -22,7 +22,13 @@ export function ProtectedRoute({ allowedRoles }) {
   }
 
   if (allowedRoles && !allowedRoles.includes(currentUser.role)) {
-    return <Navigate to={getHomeRouteForRole(currentUser.role)} replace />;
+    return (
+      <Navigate
+        to={getHomeRouteForRole(currentUser.role)}
+        state={{ accessDenied: true }}
+        replace
+      />
+    );
   }
 
   return <Outlet />;

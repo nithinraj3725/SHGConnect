@@ -38,7 +38,7 @@ export function GlobalQuickModals() {
     },
     correction: {
       title: 'Record Ledger Correction Entry',
-      subtitle: 'Append an auditable correction without deleting historical records.',
+      subtitle: 'Correction recording is unavailable; this will not change the ledger.',
       maxWidth: 'max-w-lg',
     },
   };

@@ -14,7 +14,7 @@ const databaseReady = await connectDB()
 if (!databaseReady) {
   process.exitCode = 1;
 } else {
-  const server = app.listen(config.port, () => {
+  const server = app.listen(config.port, '0.0.0.0', () => {
     console.info(`[api] SHGConnect API listening on port ${config.port}.`);
   });
 

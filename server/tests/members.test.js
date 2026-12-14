@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import cookieParser from 'cookie-parser';
 import express from 'express';
+import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 
@@ -21,7 +22,13 @@ const [
   { default: Loan },
   { default: Repayment },
   { default: Correction },
-  { parseCreateMemberInput, parseMemberListQuery, parseUpdateMemberInput },
+  {
+    parseCreateMemberInput,
+    parseMemberAccountInput,
+    parseMemberAccountPasswordInput,
+    parseMemberListQuery,
+    parseUpdateMemberInput,
+  },
 ] = await Promise.all([
   import('../config/env.js'),
   import('../routes/member.routes.js'),
@@ -79,6 +86,7 @@ const otherMember = {
 
 const originalMethods = {
   UserFindById: User.findById,
+  UserUpdateOne: User.updateOne,
   GroupFindById: Group.findById,
   MemberDistinct: Member.distinct,
   MemberCreate: Member.create,
@@ -169,6 +177,7 @@ before(async () => {
 
 after(async () => {
   User.findById = originalMethods.UserFindById;
+  User.updateOne = originalMethods.UserUpdateOne;
   Group.findById = originalMethods.GroupFindById;
   Member.distinct = originalMethods.MemberDistinct;
   Member.create = originalMethods.MemberCreate;
@@ -184,6 +193,109 @@ after(async () => {
   await new Promise((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
   });
+});
+
+test('member account input requires a secure password and valid identifiers', () => {
+  assert.deepEqual(
+    parseMemberAccountInput({
+      email: 'Member@Example.test',
+      phone: '+91 98765 43210',
+      password: 'SecureInitial123',
+    }),
+    {
+      email: 'member@example.test',
+      phone: '+91 98765 43210',
+      password: 'SecureInitial123',
+    }
+  );
+  assert.throws(
+    () => parseMemberAccountInput({ password: 'short' }),
+    /Password must be between 12 and 72 bytes/
+  );
+  assert.throws(
+    () => parseMemberAccountInput({
+      email: 'invalid',
+      password: 'SecureInitial123',
+    }),
+    /Email address is invalid/
+  );
+  assert.deepEqual(
+    parseMemberAccountPasswordInput({ password: 'SecureReset123' }),
+    { password: 'SecureReset123' }
+  );
+  assert.throws(
+    () => parseMemberAccountPasswordInput({ password: 'short', role: 'admin' }),
+    /unsupported member fields/
+  );
+});
+
+test('admin can reset only the password of the linked member account', async () => {
+  const linkedUserId = new mongoose.Types.ObjectId();
+  let actualFilter;
+  let actualUpdate;
+  let actualOptions;
+  Group.findById = () => fakeQuery({ _id: groupId, isActive: true });
+  Member.findOne = (filter) => {
+    assert.equal(filter.groupId.toString(), groupId.toString());
+    return fakeQuery({ ...ownMember, _id: ownMemberId, userId: linkedUserId });
+  };
+  User.updateOne = async (filter, update, options) => {
+    actualFilter = filter;
+    actualUpdate = update;
+    actualOptions = options;
+    return { matchedCount: 1 };
+  };
+
+  const response = await request('/api/members/MEM-001/account/password', {
+    method: 'PATCH',
+    body: { password: 'NewSecureMemberPass123' },
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body, {
+    status: 'success',
+    message: 'Member account password reset successfully.',
+  });
+  assert.deepEqual(actualFilter, {
+    _id: linkedUserId,
+    groupId,
+    memberId: ownMemberId,
+    role: 'member',
+    isActive: true,
+  });
+  assert.equal(actualOptions.runValidators, true);
+  assert.match(actualUpdate.$set.passwordHash, /^\$2[aby]\$12\$/);
+  assert.equal(
+    await bcrypt.compare('NewSecureMemberPass123', actualUpdate.$set.passwordHash),
+    true
+  );
+  assert.equal(JSON.stringify(body).includes(actualUpdate.$set.passwordHash), false);
+  assert.equal(JSON.stringify(body).includes('NewSecureMemberPass123'), false);
+});
+
+test('member password reset requires an admin and an existing linked user', async () => {
+  let updateAttempted = false;
+  const memberResponse = await request('/api/members/MEM-001/account/password', {
+    method: 'PATCH',
+    user: memberUser,
+    body: { password: 'NewSecureMemberPass123' },
+  });
+  assert.equal(memberResponse.status, 403);
+
+  Group.findById = () => fakeQuery({ _id: groupId, isActive: true });
+  Member.findOne = () => fakeQuery({ ...ownMember, _id: ownMemberId });
+  User.updateOne = async () => {
+    updateAttempted = true;
+    return { matchedCount: 1 };
+  };
+  const unlinkedResponse = await request('/api/members/MEM-001/account/password', {
+    method: 'PATCH',
+    body: { password: 'NewSecureMemberPass123' },
+  });
+
+  assert.equal(unlinkedResponse.status, 404);
+  assert.equal(updateAttempted, false);
 });
 
 test('member input validation maps frontend fields and INR to integer paise', () => {

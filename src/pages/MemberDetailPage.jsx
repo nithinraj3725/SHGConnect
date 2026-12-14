@@ -5,6 +5,7 @@ import {
   Calendar,
   Download,
   Landmark,
+  Mail,
   MapPin,
   Pencil,
   Phone,
@@ -198,12 +199,22 @@ export function MemberDetailPage() {
                 </p>
                 <div className="mt-3 grid grid-cols-1 gap-2 text-xs text-[#26352F] sm:grid-cols-2">
                   <span className="inline-flex items-center gap-1.5">
+                    <Mail className="h-3.5 w-3.5 text-[#77817A]" />
+                    {member.email || 'No email address'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
                     <Phone className="h-3.5 w-3.5 text-[#77817A]" />
                     {member.phone}
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <Calendar className="h-3.5 w-3.5 text-[#77817A]" />
                     Joined {formatDate(member.joiningDate)}
+                  </span>
+                  <span className="text-[#77817A]">
+                    Registered {formatDate(member.registrationDate)}
+                  </span>
+                  <span className="text-[#77817A]">
+                    Login account: {member.loginAccountStatus || (member.hasLoginAccount ? 'Active' : 'Not set up')}
                   </span>
                   <span className="inline-flex items-center gap-1.5 sm:col-span-2">
                     <MapPin className="h-3.5 w-3.5 shrink-0 text-[#77817A]" />

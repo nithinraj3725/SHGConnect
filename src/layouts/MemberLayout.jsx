@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
-import { Calendar, LogOut, UserCheck } from 'lucide-react';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Calendar, LogOut, ShieldCheck, UserCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSHG } from '../context/SHGContext';
 import { formatDate, getInitials, getTodayISO } from '../utils/formatters';
@@ -30,6 +30,24 @@ export function MemberLayout() {
               <UserCheck className="h-3.5 w-3.5" />
               Member Portal
             </span>
+            <nav aria-label="Member navigation" className="hidden items-center gap-2 sm:flex">
+              <NavLink
+                to="/member-dashboard"
+                className={({ isActive }) =>
+                  `rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+                    isActive
+                      ? 'bg-white/12 text-white'
+                      : 'text-white/70 hover:bg-white/8 hover:text-white'
+                  }`
+                }
+              >
+                My Dashboard
+              </NavLink>
+              <span className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-[11px] text-white/65">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#C6A66B]" />
+                Read-only
+              </span>
+            </nav>
           </div>
 
           <div className="flex items-center gap-3">

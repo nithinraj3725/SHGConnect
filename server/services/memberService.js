@@ -1,9 +1,12 @@
-import { Correction, Contribution, Group, Loan, Member, Repayment } from '../models/index.js';
+import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
+import { Correction, Contribution, Group, Loan, Member, Repayment, User } from '../models/index.js';
 import {
   calculateLoanFinancials,
   calculateSavingsPaise,
 } from './financialCalculations.js';
 import { AppError } from '../utils/AppError.js';
+import { normalizePhone } from '../utils/phone.js';
 
 const MEMBER_CODE_ATTEMPTS = 5;
 
@@ -23,6 +26,10 @@ function dateOnly(value) {
 function publicMember(member) {
   const weeklyContributionAmountPaise = member.weeklyContributionAmountPaise ?? null;
   const memberCode = member.memberCode;
+  const loginUser =
+    member.userId && typeof member.userId === 'object' && 'isActive' in member.userId
+      ? member.userId
+      : null;
 
   return {
     id: memberCode,
@@ -36,8 +43,15 @@ function publicMember(member) {
     joiningDate: dateOnly(member.joiningDate),
     groupId: idString(member.groupId),
     status: member.status === 'inactive' ? 'Inactive' : 'Active',
+    registrationDate: dateOnly(member.createdAt || member.joiningDate),
     role: member.groupRole || 'Member',
     groupRole: member.groupRole || 'Member',
+    hasLoginAccount: Boolean(member.userId),
+    loginAccountStatus: !member.userId
+      ? 'Not set up'
+      : loginUser?.isActive === false
+        ? 'Inactive'
+        : 'Active',
     weeklyContributionAmount:
       weeklyContributionAmountPaise === null
         ? null
@@ -70,6 +84,7 @@ function listFilter(groupId, { status, search }) {
       { memberCode: searchPattern },
       { name: searchPattern },
       { phone: searchPattern },
+      { email: searchPattern },
     ];
   }
   return filter;
@@ -121,7 +136,9 @@ export async function findMemberForUser(identifier, user) {
     throw new AppError(403, 'Authenticated user is not associated with a group.');
   }
 
-  const member = await Member.findOne(memberFilter(user.groupId, identifier)).lean();
+  const member = await Member.findOne(memberFilter(user.groupId, identifier))
+    .populate('userId', 'isActive')
+    .lean();
   if (!member) {
     throw new AppError(404, 'Member not found.');
   }
@@ -149,6 +166,200 @@ export async function createMember({ groupId, memberInput }) {
   throw new AppError(409, 'Could not generate a unique member code. Please retry.');
 }
 
+export async function createMemberAccount({ identifier, groupId, accountInput }) {
+  await assertActiveGroup(groupId);
+  if (!groupId) {
+    throw new AppError(403, 'Admin account is not associated with a group.');
+  }
+
+  const member = await Member.findOne(memberFilter(groupId, identifier));
+  if (!member) {
+    throw new AppError(404, 'Member not found.');
+  }
+  if (member.userId) {
+    throw new AppError(409, 'This member already has a login account.');
+  }
+
+  const email = accountInput.email ?? member.email ?? null;
+  const phone = accountInput.phone ?? member.phone;
+  const normalizedPhone = normalizePhone(phone);
+
+  const duplicateFilters = [];
+  if (email) duplicateFilters.push({ email });
+  if (normalizedPhone) duplicateFilters.push({ phoneNormalized: normalizedPhone });
+  if (duplicateFilters.length > 0) {
+    const duplicate = await User.findOne(
+      { $or: duplicateFilters },
+      { _id: 1 }
+    ).lean();
+    if (duplicate) {
+      throw new AppError(409, 'A login account already uses this email or phone number.');
+    }
+  }
+
+  const passwordHash = await bcrypt.hash(accountInput.password, 12);
+  const userId = new mongoose.Types.ObjectId();
+  const session = await mongoose.startSession();
+
+  try {
+    let createdUser;
+    await session.withTransaction(async () => {
+      const freshMember = await Member.findOne(
+        { _id: member._id, groupId, userId: { $exists: false } },
+        null,
+        { session }
+      );
+      if (!freshMember) {
+        throw new AppError(409, 'This member already has a login account.');
+      }
+
+      createdUser = await User.create([{
+        _id: userId,
+        name: member.name,
+        email: email || undefined,
+        phone,
+        passwordHash,
+        role: 'member',
+        groupId,
+        memberId: member._id,
+        isActive: true,
+      }], { session });
+      createdUser = createdUser[0];
+
+      freshMember.userId = userId;
+      await freshMember.save({ session });
+    });
+
+    return {
+      id: createdUser._id.toString(),
+      memberId: member._id.toString(),
+      name: createdUser.name,
+      email: createdUser.email || null,
+      phone: createdUser.phone || null,
+      role: 'member',
+      isActive: true,
+    };
+  } catch (error) {
+    if (error?.code === 11000) {
+      throw new AppError(409, 'A login account already uses this email or phone number.');
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+}
+
+export async function registerMember(registration) {
+  const group = await Group.findOne({
+    groupCode: registration.groupCode,
+    isActive: true,
+  }).select('_id');
+  if (!group) {
+    throw new AppError(400, 'The group registration code is invalid.');
+  }
+
+  const normalizedPhone = normalizePhone(registration.phone);
+  const duplicate = await User.findOne({
+    $or: [
+      { email: registration.email },
+      { phoneNormalized: normalizedPhone },
+    ],
+  }).select('_id').lean();
+  if (duplicate) {
+    throw new AppError(409, 'An account already uses this email or phone number.');
+  }
+
+  const duplicateMember = await Member.findOne({
+    $or: [
+      { email: registration.email },
+      { phone: registration.phone },
+    ],
+  }).select('_id').lean();
+  if (duplicateMember) {
+    throw new AppError(409, 'A member already uses this email or phone number.');
+  }
+
+  const memberId = new mongoose.Types.ObjectId();
+  const userId = new mongoose.Types.ObjectId();
+  const memberCode = await nextMemberCode(group._id);
+  const passwordHash = await bcrypt.hash(registration.password, 12);
+  const session = await mongoose.startSession();
+
+  try {
+    let member;
+    let user;
+    await session.withTransaction(async () => {
+      [member] = await Member.create([{
+        _id: memberId,
+        memberCode,
+        name: registration.name,
+        phone: registration.phone,
+        email: registration.email,
+        address: 'Not provided',
+        joiningDate: new Date(),
+        groupId: group._id,
+        userId,
+        status: 'active',
+        groupRole: 'Member',
+      }], { session });
+
+      [user] = await User.create([{
+        _id: userId,
+        name: registration.name,
+        email: registration.email,
+        phone: registration.phone,
+        passwordHash,
+        role: 'member',
+        groupId: group._id,
+        memberId,
+        isActive: true,
+      }], { session });
+    });
+
+    return { member: publicMember(member), user };
+  } catch (error) {
+    if (error?.code === 11000) {
+      throw new AppError(409, 'An account already uses this email or phone number.');
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+}
+
+export async function resetMemberAccountPassword({ identifier, groupId, password }) {
+  await assertActiveGroup(groupId);
+  if (!groupId) {
+    throw new AppError(403, 'Admin account is not associated with a group.');
+  }
+
+  const member = await Member.findOne(memberFilter(groupId, identifier))
+    .select('_id userId')
+    .lean();
+  if (!member) {
+    throw new AppError(404, 'Member not found.');
+  }
+  if (!member.userId) {
+    throw new AppError(404, 'No login account is linked to this member.');
+  }
+
+  const passwordHash = await bcrypt.hash(password, 12);
+  const result = await User.updateOne(
+    {
+      _id: member.userId,
+      groupId,
+      memberId: member._id,
+      role: 'member',
+      isActive: true,
+    },
+    { $set: { passwordHash } },
+    { runValidators: true }
+  );
+  if (result.matchedCount !== 1) {
+    throw new AppError(404, 'No matching member login account was found.');
+  }
+}
+
 export async function listMembers({ groupId, filters }) {
   if (!groupId) {
     throw new AppError(403, 'Authenticated user is not associated with a group.');
@@ -158,6 +369,7 @@ export async function listMembers({ groupId, filters }) {
   const skip = (filters.page - 1) * filters.limit;
   const [members, total] = await Promise.all([
     Member.find(filter)
+      .populate('userId', 'isActive')
       .sort({ createdAt: -1, _id: -1 })
       .skip(skip)
       .limit(filters.limit)

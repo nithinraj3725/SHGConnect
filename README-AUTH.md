@@ -4,12 +4,26 @@
 
 1. Start the Express API from `server` with its local environment configured.
 2. Set `CLIENT_ORIGIN` in the server configuration to the Vite origin.
-3. Optionally set `VITE_API_BASE_URL` for the frontend. The default is `http://localhost:5000/api`.
+3. Optionally set `VITE_API_BASE_URL` for the frontend. The development default is `http://localhost:5000/api`; production deployments should set it to the backend API origin ending in `/api`.
 4. Run `npm install` and `npm run dev` from the project root.
 5. Sign in with an account registered in the backend database.
 
 The login page does not provide demo credentials. The backend determines the user's role and sets an HTTP-only authentication cookie. The browser sends that cookie on API requests; it is not stored in local storage.
 The API starts listening only after MongoDB connects. `GET /api/health` returns HTTP 503 until the database is ready.
+
+## Member self-registration
+
+Members can create an account from `/register` using their full name, email, phone number, a group registration code, and a password. Registration creates a linked `Member` and `User` with the `member` role in one MongoDB transaction; it does not create financial records. The group code is the existing `Group.groupCode`, and admins can view or update it in Settings. After registration, members sign in from `/login` and are sent to the member dashboard.
+
+The registration password follows the existing account rule of 12 to 72 UTF-8 bytes. Registration data must include a unique email and phone number and a valid active group code.
+
+Member accounts are read-only: the member portal exposes the authenticated member's own dashboard, profile, balances, history, and statement. Member requests cannot update profiles or create financial records; administrator-only routes remain protected by backend role checks.
+
+## Deployment
+
+The root `vercel.json` configures the Vite build output and SPA route fallback. Set `VITE_API_BASE_URL` in the Vercel project to the deployed backend URL ending in `/api`.
+
+The root `render.yaml` configures the Express service with `server` as its root, `npm install` / `npm start`, and `/api/health` as its health check. Set `MONGODB_URI` to the existing Atlas connection string and `CLIENT_ORIGIN` to the exact deployed frontend origin in Render's environment settings. Render generates `JWT_SECRET` for a new service. The production API uses secure `SameSite=None` authentication cookies for cross-origin browser requests.
 
 ## Dashboard APIs
 
@@ -30,3 +44,10 @@ npm run test:dashboard
 ```
 
 These tests use an in-memory MongoDB replica set and do not write to the live database.
+
+Registration and authentication API tests can be run with:
+
+```powershell
+cd server
+node --test tests/registration.test.js tests/auth.test.js tests/members.test.js
+```

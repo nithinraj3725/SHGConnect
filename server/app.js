@@ -15,6 +15,7 @@ import { csrfProtection } from './middleware/csrfProtection.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFound } from './middleware/notFound.js';
 import healthRoutes from './routes/health.routes.js';
+import groupRoutes from './routes/group.routes.js';
 
 const app = express();
 const apiRateLimit = rateLimit({
@@ -45,6 +46,7 @@ app.use(cookieParser());
 app.use('/api', csrfProtection);
 app.use('/api', apiRateLimit);
 app.use('/api/auth', authRoutes);
+app.use('/api/groups', groupRoutes);
 app.use('/api/members', memberRoutes);
 app.use('/api/contributions', contributionRoutes);
 app.use('/api/dashboard', dashboardRoutes);

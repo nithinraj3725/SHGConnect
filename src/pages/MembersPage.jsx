@@ -151,7 +151,7 @@ export function MembersPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by member name, phone number, or ID..."
+              placeholder="Search by member name, email, phone number, or ID..."
               className="w-full rounded-xl border border-[#E8E9E3] bg-[#F6F4ED]/50 py-2.5 pl-10 pr-4 text-xs text-[#26352F] placeholder-[#77817A] outline-none transition-colors focus:border-[#123D35] focus:bg-white"
             />
           </div>
@@ -215,10 +215,13 @@ export function MembersPage() {
                 <tr className="border-b border-[#E8E9E3] bg-[#F6F4ED]/60 text-[11px] font-semibold tracking-wide text-[#77817A] uppercase">
                   <th className="px-5 py-3.5">Member ID</th>
                   <th className="px-4 py-3.5">Member Name</th>
+                  <th className="px-4 py-3.5">Email</th>
                   <th className="px-4 py-3.5">Phone Number</th>
+                  <th className="px-4 py-3.5">Registered</th>
                   <th className="px-4 py-3.5 text-right">Total Savings</th>
                   <th className="px-4 py-3.5 text-right">Outstanding Loan</th>
                   <th className="px-4 py-3.5">Membership Status</th>
+                  <th className="px-4 py-3.5">Login Account</th>
                   <th className="px-5 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
@@ -249,11 +252,17 @@ export function MembersPage() {
                         </div>
                       </Link>
                     </td>
+                    <td className="px-4 py-3.5 text-[#26352F]">
+                      {member.email || '—'}
+                    </td>
                     <td className="px-4 py-3.5 text-[#26352F] whitespace-nowrap">
                       <span className="inline-flex items-center gap-1.5">
                         <Phone className="h-3 w-3 text-[#77817A]" />
                         {member.phone}
                       </span>
+                    </td>
+                    <td className="px-4 py-3.5 text-[#26352F] whitespace-nowrap">
+                      {formatDate(member.registrationDate)}
                     </td>
                     <td className="px-4 py-3.5 text-right font-semibold text-[#32866A] tabular-nums whitespace-nowrap">
                       {formatCurrency(member.totalSavings)}
@@ -268,6 +277,11 @@ export function MembersPage() {
                       )}
                     </td>
                     <td className="px-4 py-3.5">{getStatusBadge(member.status)}</td>
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      <span className={member.loginAccountStatus === 'Active' ? 'font-medium text-[#32866A]' : 'text-[#77817A]'}>
+                        {member.loginAccountStatus || (member.hasLoginAccount ? 'Active' : 'Not set up')}
+                      </span>
+                    </td>
                     <td className="px-5 py-3.5 text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
                         <Link

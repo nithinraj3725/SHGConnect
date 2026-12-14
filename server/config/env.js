@@ -15,14 +15,23 @@ if (!mongoUri) {
   throw new Error('MONGODB_URI is required. Set it in server/.env.');
 }
 
-const clientOrigins = (process.env.CLIENT_ORIGIN || '')
+const configuredClientOrigins = (process.env.CLIENT_ORIGIN || '')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-if (clientOrigins.length === 0) {
+if (configuredClientOrigins.length === 0) {
   throw new Error('CLIENT_ORIGIN is required. Set it in server/.env.');
 }
+
+const environment = process.env.NODE_ENV || 'development';
+const clientOrigins = environment === 'development'
+  ? Array.from(new Set([
+      ...configuredClientOrigins,
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+    ]))
+  : configuredClientOrigins;
 
 const jwtSecret = process.env.JWT_SECRET?.trim();
 if (!jwtSecret || Buffer.byteLength(jwtSecret, 'utf8') < 32) {

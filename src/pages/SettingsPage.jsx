@@ -12,6 +12,7 @@ import {
 import { useSHG } from '../context/SHGContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { updateRegistrationCode } from '../services/groupService';
 import { Card } from '../components/ui/Card';
 import { ConfirmDialog } from '../components/ui/Modal';
 
@@ -56,6 +57,7 @@ export function SettingsPage() {
   }, [settings, group, groupError, currentUser]);
 
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [savingRegistrationCode, setSavingRegistrationCode] = useState(false);
 
   const handleFieldChange = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -76,8 +78,29 @@ export function SettingsPage() {
     showToast({
       type: 'warning',
       title: 'Settings are not connected',
-      message: 'No group-settings or profile-update API is available. These preview changes were not saved.',
+      message: 'Only the registration code is saved. Other settings remain local preview values.',
     });
+  };
+
+  const handleRegistrationCodeSave = async () => {
+    setSavingRegistrationCode(true);
+    try {
+      const updatedGroup = await updateRegistrationCode(form.shgCode);
+      setForm((previous) => ({ ...previous, shgCode: updatedGroup.groupCode }));
+      showToast({
+        type: 'success',
+        title: 'Registration Code Updated',
+        message: 'Members can now use this code to join the group.',
+      });
+    } catch (error) {
+      showToast({
+        type: 'error',
+        title: 'Could Not Update Registration Code',
+        message: error.message || 'Please try again.',
+      });
+    } finally {
+      setSavingRegistrationCode(false);
+    }
   };
 
   return (
@@ -89,7 +112,7 @@ export function SettingsPage() {
             Settings & Group Configuration
           </h2>
           <p className="mt-1 text-xs text-[#77817A]">
-            Review authenticated account and group identity. Configuration saves are not supported by the backend.
+            Review account and group identity. The registration code is saved to the backend; other settings are preview only.
           </p>
         </div>
 
@@ -100,7 +123,7 @@ export function SettingsPage() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#E8E9E3] bg-white px-3.5 py-2.5 text-xs font-medium text-[#77817A] hover:bg-[#F6F4ED] hover:text-[#26352F]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset Demo Data
+            Reset Local Preview
           </button>
           <button
             type="submit"
@@ -155,9 +178,19 @@ export function SettingsPage() {
                 <input
                   type="text"
                   value={form.shgCode}
-                  readOnly
-                  className="w-full rounded-xl border border-[#E8E9E3] bg-[#F6F4ED] px-3.5 py-2.5 text-sm font-mono text-[#26352F] outline-none"
+                  onChange={(e) => handleFieldChange('shgCode', e.target.value.toUpperCase())}
+                  maxLength={64}
+                  className="w-full rounded-xl border border-[#E8E9E3] bg-white px-3.5 py-2.5 text-sm font-mono text-[#26352F] outline-none focus:border-[#123D35]"
                 />
+                <button
+                  type="button"
+                  onClick={handleRegistrationCodeSave}
+                  disabled={savingRegistrationCode || !form.shgCode.trim() || form.shgCode === 'Loading…'}
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-[#123D35] px-3 py-2 text-[11px] font-semibold text-white hover:bg-[#0B2C26] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Save className="h-3.5 w-3.5 text-[#C6A66B]" />
+                  {savingRegistrationCode ? 'Saving...' : 'Save Registration Code'}
+                </button>
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[#26352F]">
@@ -355,8 +388,8 @@ export function SettingsPage() {
                 className="w-full rounded-xl border border-[#E8E9E3] bg-white px-3.5 py-2.5 text-sm text-[#26352F] outline-none focus:border-[#123D35]"
               />
               <p className="mt-1 text-[11px] text-[#77817A]">
-                Group address is not currently provided by a backend settings endpoint.
-              </p>
+                  Group address is a local preview value.
+                </p>
             </div>
           </div>
         </Card>
@@ -443,9 +476,9 @@ export function SettingsPage() {
           setResetConfirmOpen(false);
           resetDemoData();
         }}
-        title="Restore Initial Demo Data"
-        message="This will revert any members, contributions, loans, repayments, or settings added during this session back to the initial verified dataset."
-        confirmLabel="Restore Demo Data"
+        title="Reset Local Preview State"
+        message="This only resets temporary frontend preview state. It does not change MongoDB records or backend data."
+        confirmLabel="Reset Preview"
         tone="warning"
       />
     </form>

@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import {
   createMember,
+  createMemberAccount,
   getMember,
   getMemberLedger,
   getMemberStatement,
   listMembers,
+  resetMemberAccountPassword,
   updateMember,
 } from '../controllers/memberController.js';
 import { listMemberLoans } from '../controllers/loanController.js';
@@ -12,6 +14,8 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireAdmin } from '../middleware/authorize.js';
 import {
   validateCreateMember,
+  validateMemberAccount,
+  validateMemberAccountPassword,
   validateMemberIdentifier,
   validateMemberListQuery,
   validateUpdateMember,
@@ -24,6 +28,20 @@ const router = Router();
 router.use(authenticate);
 
 router.post('/', requireAdmin, validateCreateMember, createMember);
+router.post(
+  '/:id/account',
+  requireAdmin,
+  validateMemberIdentifier,
+  validateMemberAccount,
+  createMemberAccount
+);
+router.patch(
+  '/:id/account/password',
+  requireAdmin,
+  validateMemberIdentifier,
+  validateMemberAccountPassword,
+  resetMemberAccountPassword
+);
 router.get('/', requireAdmin, validateMemberListQuery, listMembers);
 router.get(
   '/:id/ledger',
