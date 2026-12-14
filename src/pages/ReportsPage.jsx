@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -22,6 +22,13 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { useSHG } from '../context/SHGContext';
+import { useAuth } from '../context/AuthContext';
+import { getAdminDashboard } from '../services/dashboardService';
+import { listGroupLedger } from '../services/ledgerService';
+import { listMembers, getMemberStatement } from '../services/memberService';
+import { listLoans } from '../services/loanService';
+import { listRepayments } from '../services/repaymentService';
+import { getApiErrorMessage } from '../utils/apiErrorMessage';
 import {
   exportToCSV,
   formatCompactCurrency,
@@ -29,18 +36,10 @@ import {
   formatDate,
   getTodayISO,
 } from '../utils/formatters';
-import {
-  getLoanOutstanding,
-  getLoanPrincipalAdjusted,
-  getLoanRepaidAmount,
-  getLoanStatus,
-  getMemberOutstandingLoanAmount,
-  getMemberSavings,
-  getMonthlyFinancialSeries,
-} from '../utils/finance';
 import { Card } from '../components/ui/Card';
 import { getStatusBadge } from '../components/ui/Badge';
 import { ChartTooltip } from '../components/charts/ChartTooltip';
+import { EmptyState, LoadingState } from '../components/ui/EmptyState';
 
 const REPORT_TABS = [
   { id: 'monthly-summary', label: 'Monthly Financial Summary', icon: FileSpreadsheet },
@@ -51,91 +50,134 @@ const REPORT_TABS = [
   { id: 'outstanding-loans', label: 'Outstanding Loans Report', icon: AlertCircle },
 ];
 
+async function loadAllPages(fetchPage, signal) {
+  const firstPage = await fetchPage(1, signal);
+  const rows = [...firstPage.items];
+  for (let page = 2; page <= firstPage.pagination.totalPages; page += 1) {
+    const result = await fetchPage(page, signal);
+    rows.push(...result.items);
+  }
+  return rows;
+}
+
+async function mapInBatches(items, batchSize, mapItem) {
+  const results = [];
+  for (let index = 0; index < items.length; index += batchSize) {
+    const batch = items.slice(index, index + batchSize);
+    results.push(...await Promise.all(batch.map(mapItem)));
+  }
+  return results;
+}
+
 export function ReportsPage() {
-  const {
-    members,
-    contributions,
-    loans,
-    repayments,
-    corrections,
-    settings,
-    kpis,
-  } = useSHG();
-
+  const { operationsVersion } = useSHG();
+  const { currentUser } = useAuth();
   const [activeReport, setActiveReport] = useState('monthly-summary');
+  const [dashboard, setDashboard] = useState(null);
+  const [memberSavingsReport, setMemberSavingsReport] = useState([]);
+  const [loanDisbursementReport, setLoanDisbursementReport] = useState([]);
+  const [loanRepaymentReport, setLoanRepaymentReport] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retryVersion, setRetryVersion] = useState(0);
 
-  const memberMap = useMemo(
-    () => new Map(members.map((m) => [m.id, m])),
-    [members]
-  );
-
-  const monthlySeries = useMemo(
-    () => getMonthlyFinancialSeries(contributions, loans, repayments, corrections, 0),
-    [contributions, loans, repayments, corrections]
-  );
-
-  const memberSavingsReport = useMemo(() => {
-    return members
-      .map((m) => {
-        const totalSavings = getMemberSavings(m.id, contributions, corrections);
-        const outstandingLoan = getMemberOutstandingLoanAmount(
-          m.id,
-          loans,
-          repayments,
-          corrections
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    const loadReports = async () => {
+      try {
+        const oldestLedger = await listGroupLedger(
+          { page: 1, limit: 1, sort: 'asc' },
+          { signal: controller.signal }
         );
-        const sharePct =
-          kpis.totalSavings > 0
-            ? ((totalSavings / kpis.totalSavings) * 100).toFixed(1)
-            : '0.0';
-        const depositCount = contributions.filter((c) => c.memberId === m.id).length;
+        const from = oldestLedger.entries[0]?.date || `${getTodayISO().slice(0, 7)}-01`;
+        const [dashboardData, members, loans, repayments] = await Promise.all([
+          getAdminDashboard({ from, to: getTodayISO() }, { signal: controller.signal }),
+          loadAllPages(async (page, signal) => {
+            const result = await listMembers({ page, limit: 100 }, { signal });
+            return { items: result.members, pagination: result.pagination };
+          }, controller.signal),
+          loadAllPages(async (page, signal) => {
+            const result = await listLoans({ page, limit: 100 }, { signal });
+            return { items: result.loans, pagination: result.pagination };
+          }, controller.signal),
+          loadAllPages(async (page, signal) => {
+            const result = await listRepayments({ page, limit: 100 }, { signal });
+            return { items: result.repayments, pagination: result.pagination };
+          }, controller.signal),
+        ]);
+        if (controller.signal.aborted) return;
 
-        return {
-          id: m.id,
-          fullName: m.fullName,
-          shortName: m.fullName.split(' ')[0],
-          status: m.status,
-          depositCount,
-          totalSavings,
-          outstandingLoan,
-          sharePct,
-        };
-      })
-      .sort((a, b) => b.totalSavings - a.totalSavings);
-  }, [members, contributions, corrections, loans, repayments, kpis.totalSavings]);
+        const memberStatements = await mapInBatches(members, 8, (member) =>
+          getMemberStatement(member.id, { signal: controller.signal })
+        );
+        if (controller.signal.aborted) return;
 
-  const loanDisbursementReport = useMemo(() => {
-    return [...loans]
-      .sort((a, b) => b.issueDate.localeCompare(a.issueDate))
-      .map((l) => {
-        const principal = getLoanPrincipalAdjusted(l, corrections);
-        const repaid = getLoanRepaidAmount(l.id, repayments, corrections);
-        const outstanding = getLoanOutstanding(l, repayments, corrections);
-        const status = getLoanStatus(l, repayments, corrections);
-        return {
-          ...l,
-          memberName: memberMap.get(l.memberId)?.fullName || l.memberId,
-          principal,
-          repaid,
-          outstanding,
-          status,
-        };
-      });
-  }, [loans, corrections, repayments, memberMap]);
+        setDashboard(dashboardData);
+        setMemberSavingsReport(members.map((member, index) => {
+          const statement = memberStatements[index];
+          const totalSavings = statement.summary.totalSavings;
+          return {
+            id: member.id,
+            fullName: member.fullName,
+            shortName: member.fullName.split(' ')[0],
+            status: member.status,
+            depositCount: statement.contributions.length,
+            totalSavings,
+            outstandingLoan: statement.summary.totalOutstandingLoan,
+            sharePct: dashboardData.summary.totalSavings > 0
+              ? ((totalSavings / dashboardData.summary.totalSavings) * 100).toFixed(1)
+              : '0.0',
+          };
+        }).sort((a, b) => b.totalSavings - a.totalSavings));
+        setLoanDisbursementReport(loans.map((loan) => ({
+          ...loan,
+          principal: loan.principalAdjusted ?? loan.principalAmount,
+        })));
+        setLoanRepaymentReport(repayments);
+      } catch (requestError) {
+        if (requestError.name !== 'AbortError') {
+          setError(getApiErrorMessage(requestError, 'Could not load reports.'));
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    loadReports();
+    return () => controller.abort();
+  }, [operationsVersion, retryVersion]);
 
-  const loanRepaymentReport = useMemo(() => {
-    return [...repayments]
-      .sort((a, b) => b.date.localeCompare(a.date))
-      .map((r) => ({
-        ...r,
-        memberName: memberMap.get(r.memberId)?.fullName || r.memberId,
-      }));
-  }, [repayments, memberMap]);
+  const monthlySeries = dashboard?.analytics || [];
+  const summary = dashboard?.summary;
+  const kpis = {
+    totalSavings: summary?.totalSavings || 0,
+    availablePool: summary?.availableLoanPool || 0,
+    totalDisbursed: summary?.totalLoanDisbursed || 0,
+    totalOutstandingLoans: summary?.totalOutstandingLoans || 0,
+  };
+  const outstandingLoansReport = loanDisbursementReport.filter((loan) => loan.outstanding > 0);
 
-  const outstandingLoansReport = useMemo(
-    () => loanDisbursementReport.filter((l) => l.outstanding > 0),
-    [loanDisbursementReport]
-  );
+  if (loading) {
+    return <LoadingState message="Loading backend financial reports..." />;
+  }
+
+  if (error || !dashboard) {
+    return (
+      <Card>
+        <div role="alert" className="text-sm text-[#C85C55]">
+          {error || 'Report data is unavailable.'}
+        </div>
+        <button
+          type="button"
+          onClick={() => setRetryVersion((version) => version + 1)}
+          className="mt-4 rounded-xl bg-[#123D35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B2C26]"
+        >
+          Retry
+        </button>
+      </Card>
+    );
+  }
 
   const handleExportCurrentCSV = () => {
     switch (activeReport) {
@@ -234,10 +276,10 @@ export function ReportsPage() {
       {/* Print-Only Header */}
       <div className="hidden print-only mb-6 border-b border-[#E8E9E3] pb-4">
         <h1 className="text-xl font-bold text-[#123D35]">
-          {settings.groupName} — {activeTabMeta?.label}
+          {dashboard.group.name} — {activeTabMeta?.label}
         </h1>
         <p className="mt-1 text-xs text-[#77817A]">
-          SHG Code: {settings.shgCode} · Generated on {formatDate(getTodayISO())} · Prepared by {settings.leaderName}
+          SHG Code: {dashboard.group.groupCode} · Generated on {formatDate(getTodayISO())} · Prepared by {currentUser?.name || '—'}
         </p>
       </div>
 

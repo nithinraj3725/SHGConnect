@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { Logo } from '../ui/Logo';
-import { useSHG } from '../../context/SHGContext';
+import { useAuth } from '../../context/AuthContext';
 import { getInitials } from '../../utils/formatters';
 
 const NAV_ITEMS = [
@@ -34,8 +34,10 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
   onRequestLogout,
+  groupName,
 }) {
-  const { settings } = useSHG();
+  const { currentUser } = useAuth();
+  const roleLabel = currentUser?.role === 'admin' ? 'Group Leader · Admin' : 'Member';
 
   const renderNavContent = (isCollapsed) => (
     <div className="flex h-full flex-col bg-[#0B2C26] text-white">
@@ -141,17 +143,20 @@ export function Sidebar({
         >
           <div
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#C6A66B] text-xs font-bold text-[#0B2C26]"
-            title={`${settings.leaderName} (${settings.leaderRole})`}
+            title={`${currentUser?.name || 'Account'} (${roleLabel})`}
           >
-            {getInitials(settings.leaderName)}
+            {getInitials(currentUser?.name)}
           </div>
           {!isCollapsed && (
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-semibold text-white">
-                {settings.leaderName}
+                {currentUser?.name || 'Account'}
               </p>
               <p className="truncate text-[11px] text-[#C6A66B]">
-                {settings.leaderRole}
+                {roleLabel}
+              </p>
+              <p className="truncate text-[10px] text-white/60">
+                {groupName || 'Group details unavailable'}
               </p>
             </div>
           )}

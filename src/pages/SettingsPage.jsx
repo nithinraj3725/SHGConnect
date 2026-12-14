@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import {
   Building2,
   UserCheck,
@@ -9,11 +10,16 @@ import {
   Coins,
 } from 'lucide-react';
 import { useSHG } from '../context/SHGContext';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { Card } from '../components/ui/Card';
 import { ConfirmDialog } from '../components/ui/Modal';
 
 export function SettingsPage() {
-  const { settings, updateSettings, resetDemoData } = useSHG();
+  const { settings, resetDemoData } = useSHG();
+  const { currentUser } = useAuth();
+  const { showToast } = useToast();
+  const { group, groupError } = useOutletContext();
 
   const [form, setForm] = useState({
     groupName: settings.groupName,
@@ -33,21 +39,21 @@ export function SettingsPage() {
 
   useEffect(() => {
     setForm({
-      groupName: settings.groupName,
-      shgCode: settings.shgCode,
+      groupName: group?.name || (groupError ? '' : 'Loading group…'),
+      shgCode: group?.groupCode || (groupError ? '' : 'Loading…'),
       formationDate: settings.formationDate,
       meetingDay: settings.meetingDay,
       nextCollectionDate: settings.nextCollectionDate,
       weeklyContributionAmount: String(settings.weeklyContributionAmount),
       defaultInterestRate: String(settings.defaultInterestRate),
-      leaderName: settings.leaderName,
-      leaderRole: settings.leaderRole,
-      phone: settings.phone,
-      email: settings.email,
+      leaderName: currentUser?.name || settings.leaderName,
+      leaderRole: currentUser?.role === 'admin' ? 'Group Leader · Admin' : 'Member',
+      phone: currentUser?.phone || '',
+      email: currentUser?.email || '',
       address: settings.address,
       notifications: { ...settings.notifications },
     });
-  }, [settings]);
+  }, [settings, group, groupError, currentUser]);
 
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
@@ -67,10 +73,10 @@ export function SettingsPage() {
 
   const handleSave = (e) => {
     e.preventDefault();
-    updateSettings({
-      ...form,
-      weeklyContributionAmount: Number(form.weeklyContributionAmount) || 500,
-      defaultInterestRate: Number(form.defaultInterestRate) || 12,
+    showToast({
+      type: 'warning',
+      title: 'Settings are not connected',
+      message: 'No group-settings or profile-update API is available. These preview changes were not saved.',
     });
   };
 
@@ -83,7 +89,7 @@ export function SettingsPage() {
             Settings & Group Configuration
           </h2>
           <p className="mt-1 text-xs text-[#77817A]">
-            Manage self-help group details, leader profile, contribution rules, and notification preferences.
+            Review authenticated account and group identity. Configuration saves are not supported by the backend.
           </p>
         </div>
 
@@ -101,7 +107,7 @@ export function SettingsPage() {
             className="inline-flex items-center gap-2 rounded-xl bg-[#123D35] px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0B2C26]"
           >
             <Save className="h-4 w-4 text-[#C6A66B]" />
-            Save All Settings
+            Preview Only (Not Saved)
           </button>
         </div>
       </div>
@@ -124,6 +130,11 @@ export function SettingsPage() {
           </div>
 
           <div className="space-y-4">
+            {groupError && (
+              <p role="alert" className="rounded-xl border border-[#C85C55]/25 bg-[#C85C55]/8 px-3.5 py-2.5 text-xs text-[#C85C55]">
+                {groupError}
+              </p>
+            )}
             <div>
               <label className="mb-1.5 block text-xs font-medium text-[#26352F]">
                 Group Name
@@ -131,8 +142,8 @@ export function SettingsPage() {
               <input
                 type="text"
                 value={form.groupName}
-                onChange={(e) => handleFieldChange('groupName', e.target.value)}
-                className="w-full rounded-xl border border-[#E8E9E3] bg-white px-3.5 py-2.5 text-sm text-[#26352F] outline-none focus:border-[#123D35]"
+                readOnly
+                className="w-full rounded-xl border border-[#E8E9E3] bg-[#F6F4ED] px-3.5 py-2.5 text-sm text-[#26352F] outline-none"
               />
             </div>
 
@@ -144,8 +155,8 @@ export function SettingsPage() {
                 <input
                   type="text"
                   value={form.shgCode}
-                  onChange={(e) => handleFieldChange('shgCode', e.target.value)}
-                  className="w-full rounded-xl border border-[#E8E9E3] bg-white px-3.5 py-2.5 text-sm font-mono text-[#26352F] outline-none focus:border-[#123D35]"
+                  readOnly
+                  className="w-full rounded-xl border border-[#E8E9E3] bg-[#F6F4ED] px-3.5 py-2.5 text-sm font-mono text-[#26352F] outline-none"
                 />
               </div>
               <div>
@@ -256,7 +267,7 @@ export function SettingsPage() {
             <div className="rounded-xl border border-[#E8E9E3] bg-[#F6F4ED]/70 p-3.5 text-xs text-[#77817A]">
               <p className="font-semibold text-[#26352F]">Frontend Preview Mode</p>
               <p className="mt-1 leading-relaxed">
-                Changes made in this session are stored in frontend state and ready for Express/MongoDB API integration. Use &ldquo;Reset Demo Data&rdquo; anytime to restore the baseline dataset.
+                Group settings and profile updates are not supported by the backend yet. Other editable preferences are local preview state only and are not saved.
               </p>
             </div>
           </div>
@@ -287,8 +298,8 @@ export function SettingsPage() {
                 <input
                   type="text"
                   value={form.leaderName}
-                  onChange={(e) => handleFieldChange('leaderName', e.target.value)}
-                  className="w-full rounded-xl border border-[#E8E9E3] bg-white px-3.5 py-2.5 text-sm text-[#26352F] outline-none focus:border-[#123D35]"
+                  readOnly
+                  className="w-full rounded-xl border border-[#E8E9E3] bg-[#F6F4ED] px-3.5 py-2.5 text-sm text-[#26352F] outline-none"
                 />
               </div>
               <div>
@@ -298,8 +309,8 @@ export function SettingsPage() {
                 <input
                   type="text"
                   value={form.leaderRole}
-                  onChange={(e) => handleFieldChange('leaderRole', e.target.value)}
-                  className="w-full rounded-xl border border-[#E8E9E3] bg-white px-3.5 py-2.5 text-sm text-[#26352F] outline-none focus:border-[#123D35]"
+                  readOnly
+                  className="w-full rounded-xl border border-[#E8E9E3] bg-[#F6F4ED] px-3.5 py-2.5 text-sm text-[#26352F] outline-none"
                 />
               </div>
             </div>
@@ -314,8 +325,8 @@ export function SettingsPage() {
                   <input
                     type="tel"
                     value={form.phone}
-                    onChange={(e) => handleFieldChange('phone', e.target.value)}
-                    className="w-full rounded-xl border border-[#E8E9E3] bg-white py-2.5 pl-9 pr-3.5 text-sm text-[#26352F] outline-none focus:border-[#123D35]"
+                    readOnly
+                    className="w-full rounded-xl border border-[#E8E9E3] bg-[#F6F4ED] py-2.5 pl-9 pr-3.5 text-sm text-[#26352F] outline-none"
                   />
                 </div>
               </div>
@@ -327,8 +338,8 @@ export function SettingsPage() {
                 <input
                   type="email"
                   value={form.email}
-                  onChange={(e) => handleFieldChange('email', e.target.value)}
-                  className="w-full rounded-xl border border-[#E8E9E3] bg-white px-3.5 py-2.5 text-sm text-[#26352F] outline-none focus:border-[#123D35]"
+                  readOnly
+                  className="w-full rounded-xl border border-[#E8E9E3] bg-[#F6F4ED] px-3.5 py-2.5 text-sm text-[#26352F] outline-none"
                 />
               </div>
             </div>
@@ -343,6 +354,9 @@ export function SettingsPage() {
                 onChange={(e) => handleFieldChange('address', e.target.value)}
                 className="w-full rounded-xl border border-[#E8E9E3] bg-white px-3.5 py-2.5 text-sm text-[#26352F] outline-none focus:border-[#123D35]"
               />
+              <p className="mt-1 text-[11px] text-[#77817A]">
+                Group address is not currently provided by a backend settings endpoint.
+              </p>
             </div>
           </div>
         </Card>

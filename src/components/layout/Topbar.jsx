@@ -13,6 +13,7 @@ import {
   CheckCheck,
 } from 'lucide-react';
 import { useSHG } from '../../context/SHGContext';
+import { useAuth } from '../../context/AuthContext';
 import { formatCurrency, formatDate, getInitials, getTodayISO } from '../../utils/formatters';
 
 function getPageMeta(pathname, members, loans) {
@@ -68,18 +69,19 @@ function getPageMeta(pathname, members, loans) {
   return { title: 'SHGConnect', breadcrumbs: ['Overview'] };
 }
 
-export function Topbar({ onOpenMobileMenu, onRequestLogout }) {
+export function Topbar({ onOpenMobileMenu, onRequestLogout, groupName }) {
   const location = useLocation();
   const navigate = useNavigate();
   const {
     members,
     loans,
     ledger,
-    settings,
     notifications,
     markNotificationRead,
     markAllNotificationsRead,
   } = useSHG();
+  const { currentUser } = useAuth();
+  const roleLabel = currentUser?.role === 'admin' ? 'Group Leader · Admin' : 'Member';
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -369,13 +371,13 @@ export function Topbar({ onOpenMobileMenu, onRequestLogout }) {
             className="flex items-center gap-2 rounded-xl border border-[#E8E9E3] bg-white py-1 pl-1.5 pr-2.5 transition-colors hover:bg-[#F6F4ED]"
           >
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#123D35] text-[11px] font-semibold text-[#C6A66B]">
-              {getInitials(settings.leaderName)}
+              {getInitials(currentUser?.name)}
             </div>
             <div className="hidden sm:block text-left leading-tight">
               <p className="text-xs font-semibold text-[#26352F]">
-                {settings.leaderName}
+                {currentUser?.name || 'Account'}
               </p>
-              <p className="text-[10px] text-[#77817A]">{settings.leaderRole}</p>
+              <p className="text-[10px] text-[#77817A]">{roleLabel}</p>
             </div>
             <ChevronDown className="h-3.5 w-3.5 text-[#77817A]" />
           </button>
@@ -384,19 +386,19 @@ export function Topbar({ onOpenMobileMenu, onRequestLogout }) {
             <div className="absolute right-0 mt-2 w-56 overflow-hidden rounded-2xl border border-[#E8E9E3] bg-white p-1.5 shadow-[0_14px_36px_rgba(18,61,53,0.12)]">
               <div className="border-b border-[#E8E9E3] px-3 py-2">
                 <p className="text-xs font-semibold text-[#26352F]">
-                  {settings.leaderName}
+                  {currentUser?.name || 'Account'}
                 </p>
                 <p className="truncate text-[11px] text-[#77817A]">
-                  {settings.groupName}
+                  {groupName || 'Group details unavailable'}
                 </p>
               </div>
               <Link
-                to={`/members/${settings.leaderMemberId}`}
+                to="/settings"
                 onClick={() => setProfileOpen(false)}
                 className="mt-1 flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#26352F] hover:bg-[#F6F4ED]"
               >
                 <User className="h-3.5 w-3.5 text-[#123D35]" />
-                Leader Profile
+                Account Profile
               </Link>
               <Link
                 to="/settings"
