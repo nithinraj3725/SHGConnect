@@ -35,6 +35,7 @@ export function SHGProvider({ children }) {
   const [corrections, setCorrections] = useState(initialCorrections);
   const [settings, setSettings] = useState(initialSettings);
   const [notifications, setNotifications] = useState(initialNotifications);
+  const [operationsVersion, setOperationsVersion] = useState(0);
 
   // Global Quick-Action Modal State
   const [activeQuickModal, setActiveQuickModal] = useState(null); // { type: 'contribution'|'loan'|'repayment'|'member', payload?: any }
@@ -46,6 +47,10 @@ export function SHGProvider({ children }) {
 
   const closeQuickModal = useCallback(() => {
     setActiveQuickModal(null);
+  }, []);
+
+  const notifyOperationsChanged = useCallback(() => {
+    setOperationsVersion((version) => version + 1);
   }, []);
 
   // Centralized Financial KPIs
@@ -456,8 +461,10 @@ export function SHGProvider({ children }) {
     kpis,
     ledger,
     activeQuickModal,
+    operationsVersion,
     openQuickModal,
     closeQuickModal,
+    notifyOperationsChanged,
     addMember,
     updateMember,
     toggleMemberStatus,

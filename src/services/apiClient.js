@@ -10,11 +10,19 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest(path, { method = 'GET', body, signal } = {}) {
+export async function apiRequest(path, {
+  method = 'GET',
+  body,
+  headers = {},
+  signal,
+} = {}) {
+  const requestHeaders = body === undefined
+    ? headers
+    : { ...headers, 'Content-Type': 'application/json' };
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
     credentials: 'include',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: Object.keys(requestHeaders).length > 0 ? requestHeaders : undefined,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   });
@@ -43,4 +51,8 @@ export function apiGet(path, options = {}) {
 
 export function apiPost(path, body, options = {}) {
   return apiRequest(path, { ...options, method: 'POST', body });
+}
+
+export function apiPatch(path, body, options = {}) {
+  return apiRequest(path, { ...options, method: 'PATCH', body });
 }

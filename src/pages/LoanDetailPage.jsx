@@ -1,32 +1,64 @@
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Calendar, Landmark, Percent, Receipt, User } from 'lucide-react';
 import { useSHG } from '../context/SHGContext';
+import { getLoan, getLoanRepayments } from '../services/loanService';
+import { getApiErrorMessage } from '../utils/apiErrorMessage';
 import { formatCurrency, formatDate } from '../utils/formatters';
-import {
-  getLoanOutstanding,
-  getLoanPrincipalAdjusted,
-  getLoanRepaidAmount,
-  getLoanStatus,
-} from '../utils/finance';
 import { Card } from '../components/ui/Card';
 import { getStatusBadge } from '../components/ui/Badge';
-import { EmptyState } from '../components/ui/EmptyState';
+import { EmptyState, LoadingState } from '../components/ui/EmptyState';
 
 export function LoanDetailPage() {
   const { loanId } = useParams();
-  const { members, loans, repayments, corrections, openQuickModal } = useSHG();
+  const { openQuickModal, operationsVersion } = useSHG();
+  const [loan, setLoan] = useState(null);
+  const [loanRepayments, setLoanRepayments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retryVersion, setRetryVersion] = useState(0);
 
-  const loan = loans.find((l) => l.id === loanId);
-  const member = loan ? members.find((m) => m.id === loan.memberId) : null;
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    Promise.all([
+      getLoan(loanId, { signal: controller.signal }),
+      getLoanRepayments(loanId, { page: 1, limit: 100 }, { signal: controller.signal }),
+    ])
+      .then(([loanRecord, repaymentResult]) => {
+        setLoan(loanRecord);
+        setLoanRepayments(repaymentResult.repayments);
+      })
+      .catch((requestError) => {
+        if (requestError.name !== 'AbortError') {
+          setError(getApiErrorMessage(requestError, 'Could not load this loan.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [loanId, operationsVersion, retryVersion]);
 
-  const loanRepayments = useMemo(
-    () =>
-      repayments
-        .filter((r) => r.loanId === loanId)
-        .sort((a, b) => b.date.localeCompare(a.date)),
-    [repayments, loanId]
-  );
+  if (loading) {
+    return <LoadingState message="Loading loan details..." />;
+  }
+
+  if (error) {
+    return (
+      <Card>
+        <div role="alert" className="text-sm text-[#C85C55]">{error}</div>
+        <button
+          type="button"
+          onClick={() => setRetryVersion((version) => version + 1)}
+          className="mt-4 rounded-xl bg-[#123D35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B2C26]"
+        >
+          Try again
+        </button>
+      </Card>
+    );
+  }
 
   if (!loan) {
     return (
@@ -41,10 +73,10 @@ export function LoanDetailPage() {
     );
   }
 
-  const principal = getLoanPrincipalAdjusted(loan, corrections);
-  const repaid = getLoanRepaidAmount(loan.id, repayments, corrections);
-  const outstanding = getLoanOutstanding(loan, repayments, corrections);
-  const status = getLoanStatus(loan, repayments, corrections);
+  const principal = loan.principalAdjusted ?? loan.principalAmount;
+  const repaid = loan.repaid;
+  const outstanding = loan.outstanding;
+  const status = loan.status;
   const progressPct =
     principal > 0 ? Math.min(100, Math.round((repaid / principal) * 100)) : 0;
 
@@ -91,7 +123,7 @@ export function LoanDetailPage() {
                 className="inline-flex items-center gap-1 text-sm font-semibold text-[#123D35] hover:underline"
               >
                 <User className="h-3.5 w-3.5" />
-                {member?.fullName || loan.memberId}
+                {loan.memberName || loan.memberId}
               </Link>
             </div>
           </div>

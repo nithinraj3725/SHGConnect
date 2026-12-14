@@ -1,27 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Landmark, ShieldCheck } from 'lucide-react';
 import { useSHG } from '../../context/SHGContext';
+import { useToast } from '../../context/ToastContext';
+import { getAdminDashboard } from '../../services/dashboardService';
+import { createLoan, getMemberLoans } from '../../services/loanService';
+import { listMembers } from '../../services/memberService';
+import { useIdempotencyKey } from '../../hooks/useIdempotencyKey';
+import { getApiErrorMessage } from '../../utils/apiErrorMessage';
 import { formatCurrency, getTodayISO } from '../../utils/formatters';
-import {
-  getLoanOutstanding,
-  getMemberActiveLoan,
-  validateLoanDisbursement,
-} from '../../utils/finance';
 import { ConfirmDialog } from '../ui/Modal';
 
 export function LoanDisbursementForm({ defaultMemberId = '', onSuccess, onCancel }) {
-  const {
-    members,
-    loans,
-    repayments,
-    contributions,
-    corrections,
-    kpis,
-    settings,
-    disburseLoan,
-  } = useSHG();
+  const { settings, operationsVersion, notifyOperationsChanged } = useSHG();
+  const { showToast } = useToast();
+  const [getIdempotencyKey, resetIdempotencyKey] = useIdempotencyKey();
 
+  const [activeMembers, setActiveMembers] = useState([]);
+  const [dashboardSummary, setDashboardSummary] = useState(null);
+  const [dataLoading, setDataLoading] = useState(true);
   const [memberId, setMemberId] = useState(defaultMemberId);
+  const [memberLoans, setMemberLoans] = useState([]);
+  const [memberLoansLoading, setMemberLoansLoading] = useState(false);
   const [amount, setAmount] = useState('');
   const [issueDate, setIssueDate] = useState(getTodayISO());
   const [interestRate, setInterestRate] = useState(String(settings.defaultInterestRate ?? 12));
@@ -29,44 +28,73 @@ export function LoanDisbursementForm({ defaultMemberId = '', onSuccess, onCancel
   const [emiFrequency, setEmiFrequency] = useState('Monthly');
   const [purpose, setPurpose] = useState('');
   const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const submitLock = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setDataLoading(true);
+    Promise.all([
+      listMembers({ page: 1, limit: 100, status: 'active' }, { signal: controller.signal }),
+      getAdminDashboard({}, { signal: controller.signal }),
+    ])
+      .then(([memberResult, dashboard]) => {
+        setActiveMembers(memberResult.members);
+        setDashboardSummary(dashboard.summary);
+      })
+      .catch((error) => {
+        if (error.name !== 'AbortError') {
+          setFormError(getApiErrorMessage(error, 'Could not load loan eligibility data.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setDataLoading(false);
+      });
+    return () => controller.abort();
+  }, [operationsVersion]);
 
   useEffect(() => {
     if (defaultMemberId) setMemberId(defaultMemberId);
   }, [defaultMemberId]);
 
-  const activeMembers = members.filter((m) => m.status === 'Active');
-  const selectedMember = members.find((m) => m.id === memberId);
-  const existingActiveLoan = memberId
-    ? getMemberActiveLoan(memberId, loans, repayments, corrections)
-    : null;
-  const existingBalance = existingActiveLoan
-    ? getLoanOutstanding(existingActiveLoan, repayments, corrections)
-    : 0;
+  useEffect(() => {
+    if (!memberId) {
+      setMemberLoans([]);
+      setMemberLoansLoading(false);
+      return undefined;
+    }
 
-  const liveValidation = validateLoanDisbursement({
-    memberId,
-    amount: amount || 0,
-    members,
-    loans,
-    repayments,
-    contributions,
-    corrections,
-  });
+    const controller = new AbortController();
+    setFormError('');
+    setMemberLoans([]);
+    setMemberLoansLoading(true);
+    getMemberLoans(memberId, { page: 1, limit: 100 }, { signal: controller.signal })
+      .then(({ loans }) => setMemberLoans(loans))
+      .catch((error) => {
+        if (error.name !== 'AbortError') {
+          setFormError(getApiErrorMessage(error, 'Could not load this member’s loan history.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setMemberLoansLoading(false);
+      });
+    return () => controller.abort();
+  }, [memberId]);
+
+  const selectedMember = activeMembers.find((member) => member.id === memberId);
+  const existingActiveLoan = memberLoans.find((loan) => loan.outstanding > 0);
+  const existingBalance = existingActiveLoan?.outstanding || 0;
+  const availablePool = dashboardSummary?.availableLoanPool;
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const validation = validateLoanDisbursement({
-      memberId,
-      amount,
-      members,
-      loans,
-      repayments,
-      contributions,
-      corrections,
-    });
-
-    const nextErrors = { ...validation.errors };
+    const nextErrors = {};
+    if (!memberId) nextErrors.memberId = 'Please select a member.';
+    if (!amount || !Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+      nextErrors.amount = 'Enter a positive loan amount.';
+    }
     if (!issueDate) nextErrors.issueDate = 'Loan issue date is required.';
     if (!purpose.trim()) nextErrors.purpose = 'Please specify the purpose of the loan.';
 
@@ -76,8 +104,12 @@ export function LoanDisbursementForm({ defaultMemberId = '', onSuccess, onCancel
     setConfirmOpen(true);
   };
 
-  const handleConfirm = () => {
-    const res = disburseLoan({
+  const handleConfirm = async () => {
+    if (submitLock.current || dataLoading || memberLoansLoading) return;
+    submitLock.current = true;
+    setIsSubmitting(true);
+    setFormError('');
+    const loan = {
       memberId,
       amount: Number(amount),
       issueDate,
@@ -85,20 +117,42 @@ export function LoanDisbursementForm({ defaultMemberId = '', onSuccess, onCancel
       durationMonths,
       emiFrequency,
       purpose,
-    });
-    setConfirmOpen(false);
-    if (res.success) {
+      paymentMethod: 'Bank Transfer',
+    };
+
+    try {
+      const key = getIdempotencyKey(loan);
+      const savedLoan = await createLoan(loan, key);
+      resetIdempotencyKey();
+      notifyOperationsChanged();
+      showToast({
+        type: 'success',
+        title: 'Loan Disbursed',
+        message: `${formatCurrency(savedLoan.principalAmount)} disbursed to ${savedLoan.memberName || memberId} (${savedLoan.id}).`,
+      });
+      setConfirmOpen(false);
       setAmount('');
       setPurpose('');
       if (!defaultMemberId) setMemberId('');
       setErrors({});
-      onSuccess?.(res.record);
+      onSuccess?.(savedLoan);
+    } catch (error) {
+      setConfirmOpen(false);
+      setFormError(getApiErrorMessage(error, 'Could not disburse this loan.'));
+    } finally {
+      submitLock.current = false;
+      setIsSubmitting(false);
     }
   };
 
   return (
     <>
       <form onSubmit={handleSubmit} className="space-y-4">
+        {formError && (
+          <div role="alert" className="rounded-xl border border-[#C85C55]/25 bg-[#C85C55]/8 px-3.5 py-2.5 text-xs text-[#C85C55]">
+            {formError}
+          </div>
+        )}
         {/* Available Loan Pool Banner */}
         <div className="flex items-center justify-between rounded-xl border border-[#C6A66B]/35 bg-[#F6F4ED] px-4 py-3">
           <div className="flex items-center gap-2.5">
@@ -110,12 +164,14 @@ export function LoanDisbursementForm({ defaultMemberId = '', onSuccess, onCancel
                 Available Group Loan Pool
               </p>
               <p className="text-xs text-[#77817A]">
-                Total Savings ({formatCurrency(kpis.totalSavings)}) − Outstanding Loans ({formatCurrency(kpis.totalOutstandingLoans)})
+                {dashboardSummary
+                  ? `Total Savings (${formatCurrency(dashboardSummary.totalSavings)}) − Outstanding Loans (${formatCurrency(dashboardSummary.totalOutstandingLoans)})`
+                  : 'Loading backend financial summary…'}
               </p>
             </div>
           </div>
           <span className="text-lg font-bold text-[#123D35] tabular-nums">
-            {formatCurrency(kpis.availablePool)}
+            {availablePool === undefined ? '—' : formatCurrency(availablePool)}
           </span>
         </div>
 
@@ -133,15 +189,12 @@ export function LoanDisbursementForm({ defaultMemberId = '', onSuccess, onCancel
               errors.memberId || existingActiveLoan ? 'border-[#C85C55]' : 'border-[#E8E9E3]'
             }`}
           >
-            <option value="">Choose eligible member...</option>
-            {activeMembers.map((m) => {
-              const activeLoan = getMemberActiveLoan(m.id, loans, repayments, corrections);
-              return (
-                <option key={m.id} value={m.id}>
-                  {m.fullName} ({m.id}) {activeLoan ? '— [Has Active Loan]' : '— Eligible'}
-                </option>
-              );
-            })}
+            <option value="">{dataLoading ? 'Loading eligible members…' : 'Choose eligible member...'}</option>
+            {activeMembers.map((member) => (
+              <option key={member.id} value={member.id}>
+                {member.fullName} ({member.id})
+              </option>
+            ))}
           </select>
 
           {existingActiveLoan && (
@@ -168,26 +221,27 @@ export function LoanDisbursementForm({ defaultMemberId = '', onSuccess, onCancel
             </label>
             <input
               type="number"
-              min="1"
-              step="100"
-              placeholder={`Max ${formatCurrency(kpis.availablePool)}`}
+              min="0.01"
+              step="0.01"
+              placeholder="Enter requested amount"
               value={amount}
               onChange={(e) => {
                 setAmount(e.target.value);
                 setErrors((prev) => ({ ...prev, amount: undefined }));
               }}
               className={`w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[#26352F] tabular-nums outline-none transition-colors focus:border-[#123D35] ${
-                errors.amount || (amount && Number(amount) > kpis.availablePool)
-                  ? 'border-[#C85C55]'
-                  : 'border-[#E8E9E3]'
+                errors.amount ? 'border-[#C85C55]' : 'border-[#E8E9E3]'
               }`}
             />
-            {(errors.amount || (amount && Number(amount) > kpis.availablePool)) && (
+            {errors.amount && (
               <p className="mt-1 flex items-start gap-1 text-xs text-[#C85C55]">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{errors.amount || liveValidation.errors.amount}</span>
+                <span>{errors.amount}</span>
               </p>
             )}
+            <p className="mt-1 text-[11px] text-[#77817A]">
+              The server validates the available pool and outstanding-loan rules before disbursement.
+            </p>
           </div>
 
           <div>
@@ -290,11 +344,11 @@ export function LoanDisbursementForm({ defaultMemberId = '', onSuccess, onCancel
           )}
           <button
             type="submit"
-            disabled={Boolean(existingActiveLoan)}
+            disabled={isSubmitting || dataLoading || memberLoansLoading || !availablePool || Boolean(existingActiveLoan)}
             className="inline-flex items-center gap-2 rounded-xl bg-[#123D35] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#0B2C26] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Landmark className="h-4 w-4 text-[#C6A66B]" />
-            Disburse Loan
+            {isSubmitting ? 'Submitting…' : 'Disburse Loan'}
           </button>
         </div>
       </form>
@@ -307,10 +361,11 @@ export function LoanDisbursementForm({ defaultMemberId = '', onSuccess, onCancel
         message="This disbursement will reduce the Available Group Loan Pool and create an active loan record."
         confirmLabel="Approve & Disburse"
         tone="warning"
+        confirmDisabled={isSubmitting}
         details={[
           { label: 'Borrower', value: selectedMember ? `${selectedMember.fullName} (${selectedMember.id})` : '—' },
           { label: 'Principal Amount', value: formatCurrency(Number(amount || 0)) },
-          { label: 'Pool After Disbursement', value: formatCurrency(Math.max(0, kpis.availablePool - Number(amount || 0))) },
+          { label: 'Available Pool Before Disbursement', value: availablePool === undefined ? '—' : formatCurrency(availablePool) },
           { label: 'Terms', value: `${durationMonths} mos · ${emiFrequency} · ${interestRate || 0}% p.a.` },
         ]}
       />

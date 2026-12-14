@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Users,
@@ -11,58 +11,107 @@ import {
   Phone,
 } from 'lucide-react';
 import { useSHG } from '../context/SHGContext';
+import { useToast } from '../context/ToastContext';
+import { listMembers, getMemberStatement, updateMember } from '../services/memberService';
+import { getApiErrorMessage } from '../utils/apiErrorMessage';
 import { formatCurrency, formatDate, getInitials } from '../utils/formatters';
-import {
-  getMemberOutstandingLoanAmount,
-  getMemberSavings,
-} from '../utils/finance';
 import { Card } from '../components/ui/Card';
 import { getStatusBadge } from '../components/ui/Badge';
-import { EmptyState } from '../components/ui/EmptyState';
+import { EmptyState, LoadingState } from '../components/ui/EmptyState';
 
 export function MembersPage() {
-  const {
-    members,
-    contributions,
-    loans,
-    repayments,
-    corrections,
-    openQuickModal,
-    toggleMemberStatus,
-  } = useSHG();
-
+  const { openQuickModal, operationsVersion, notifyOperationsChanged } = useSHG();
+  const { showToast } = useToast();
+  const [members, setMembers] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 0 });
+  const [activeCount, setActiveCount] = useState(0);
+  const [inactiveCount, setInactiveCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retryVersion, setRetryVersion] = useState(0);
+  const [togglingMemberId, setTogglingMemberId] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [page, setPage] = useState(1);
 
-  const enrichedMembers = useMemo(() => {
-    return members.map((member) => ({
-      ...member,
-      totalSavings: getMemberSavings(member.id, contributions, corrections),
-      outstandingLoan: getMemberOutstandingLoanAmount(
-        member.id,
-        loans,
-        repayments,
-        corrections
-      ),
-    }));
-  }, [members, contributions, loans, repayments, corrections]);
+  useEffect(() => {
+    let controller;
+    const timer = setTimeout(async () => {
+      controller = new AbortController();
+      setLoading(true);
+      setError('');
+      const filters = {
+        page,
+        limit: 20,
+        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(statusFilter !== 'All' ? { status: statusFilter.toLowerCase() } : {}),
+      };
+      const countFilters = {
+        page: 1,
+        limit: 1,
+        ...(search.trim() ? { search: search.trim() } : {}),
+      };
 
-  const filteredMembers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return enrichedMembers.filter((m) => {
-      const matchesStatus =
-        statusFilter === 'All' || m.status === statusFilter;
-      const matchesSearch =
-        !q ||
-        m.fullName.toLowerCase().includes(q) ||
-        m.phone.toLowerCase().includes(q) ||
-        m.id.toLowerCase().includes(q);
-      return matchesStatus && matchesSearch;
-    });
-  }, [enrichedMembers, search, statusFilter]);
+      try {
+        const [result, activeResult, inactiveResult] = await Promise.all([
+          listMembers(filters, { signal: controller.signal }),
+          listMembers({ ...countFilters, status: 'active' }, { signal: controller.signal }),
+          listMembers({ ...countFilters, status: 'inactive' }, { signal: controller.signal }),
+        ]);
+        const enrichedMembers = await Promise.all(
+          result.members.map(async (member) => {
+            const statement = await getMemberStatement(member.id, {
+              signal: controller.signal,
+            });
+            return {
+              ...member,
+              totalSavings: statement.summary.totalSavings,
+              outstandingLoan: statement.summary.totalOutstandingLoan,
+            };
+          })
+        );
+        setMembers(enrichedMembers);
+        setPagination(result.pagination);
+        setActiveCount(activeResult.pagination.total);
+        setInactiveCount(inactiveResult.pagination.total);
+      } catch (requestError) {
+        if (requestError.name !== 'AbortError') {
+          setError(getApiErrorMessage(requestError, 'Could not load members.'));
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 250);
 
-  const activeCount = members.filter((m) => m.status === 'Active').length;
-  const inactiveCount = members.length - activeCount;
+    return () => {
+      clearTimeout(timer);
+      controller?.abort();
+    };
+  }, [operationsVersion, page, retryVersion, search, statusFilter]);
+
+  const handleToggleStatus = async (member) => {
+    setTogglingMemberId(member.id);
+    setError('');
+    try {
+      await updateMember(member.id, {
+        status: member.status === 'Active' ? 'Inactive' : 'Active',
+      });
+      notifyOperationsChanged();
+      showToast({
+        type: 'success',
+        title: 'Membership Status Updated',
+        message: `${member.fullName} is now ${member.status === 'Active' ? 'Inactive' : 'Active'}.`,
+      });
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError, 'Could not update this member.'));
+    } finally {
+      setTogglingMemberId('');
+    }
+  };
+
+  if (loading && members.length === 0) {
+    return <LoadingState message="Loading members..." />;
+  }
 
   return (
     <div className="space-y-6">
@@ -75,7 +124,7 @@ export function MembersPage() {
             </h2>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E8E9E3] bg-white px-3 py-1 text-xs font-semibold text-[#123D35]">
               <Users className="h-3.5 w-3.5 text-[#C6A66B]" />
-              {members.length} Total ({activeCount} Active)
+              {pagination.total} Total ({activeCount} Active)
             </span>
           </div>
           <p className="mt-1 text-xs text-[#77817A]">
@@ -109,14 +158,17 @@ export function MembersPage() {
 
           <div className="flex items-center gap-1.5 rounded-xl border border-[#E8E9E3] bg-[#F6F4ED]/60 p-1">
             {[
-              { label: `All (${members.length})`, value: 'All' },
+              { label: `All (${pagination.total})`, value: 'All' },
               { label: `Active (${activeCount})`, value: 'Active' },
               { label: `Inactive (${inactiveCount})`, value: 'Inactive' },
             ].map((tab) => (
               <button
                 key={tab.value}
                 type="button"
-                onClick={() => setStatusFilter(tab.value)}
+                onClick={() => {
+                  setPage(1);
+                  setStatusFilter(tab.value);
+                }}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                   statusFilter === tab.value
                     ? 'bg-white text-[#123D35] shadow-xs'
@@ -132,7 +184,17 @@ export function MembersPage() {
 
       {/* Members Table */}
       <Card padding="p-0">
-        {filteredMembers.length === 0 ? (
+        {error && (
+          <div role="alert" className="m-5 rounded-xl border border-[#C85C55]/25 bg-[#C85C55]/8 px-3.5 py-2.5 text-xs text-[#C85C55]">
+            {error}
+            <button type="button" className="ml-3 font-semibold underline" onClick={() => setRetryVersion((version) => version + 1)}>
+              Retry
+            </button>
+          </div>
+        )}
+        {loading ? (
+          <div className="p-6"><LoadingState message="Refreshing members..." /></div>
+        ) : members.length === 0 ? (
           <div className="p-6">
             <EmptyState
               icon={Users}
@@ -142,6 +204,7 @@ export function MembersPage() {
               onAction={() => {
                 setSearch('');
                 setStatusFilter('All');
+                setPage(1);
               }}
             />
           </div>
@@ -160,7 +223,7 @@ export function MembersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E8E9E3]">
-                {filteredMembers.map((member) => (
+                {members.map((member) => (
                   <tr
                     key={member.id}
                     className="transition-colors hover:bg-[#F6F4ED]/45"
@@ -225,7 +288,8 @@ export function MembersPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => toggleMemberStatus(member.id)}
+                          onClick={() => handleToggleStatus(member)}
+                          disabled={togglingMemberId === member.id}
                           className="rounded-lg border border-[#E8E9E3] bg-white p-1.5 text-[#77817A] transition-colors hover:bg-[#F6F4ED] hover:text-[#123D35]"
                           title={
                             member.status === 'Active'
@@ -233,7 +297,9 @@ export function MembersPage() {
                               : 'Activate Member'
                           }
                         >
-                          {member.status === 'Active' ? (
+                          {togglingMemberId === member.id ? (
+                            <span className="text-[10px]">…</span>
+                          ) : member.status === 'Active' ? (
                             <UserX className="h-3.5 w-3.5 text-[#C85C55]" />
                           ) : (
                             <UserCheck className="h-3.5 w-3.5 text-[#32866A]" />
@@ -245,6 +311,31 @@ export function MembersPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {pagination.totalPages > 1 && (
+          <div className="flex items-center justify-between border-t border-[#E8E9E3] px-5 py-3 text-xs">
+            <span className="text-[#77817A]">
+              Page {pagination.page} of {pagination.totalPages} · {pagination.total} members
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((current) => current - 1)}
+                className="rounded-lg border border-[#E8E9E3] px-3 py-1.5 disabled:opacity-50"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={page >= pagination.totalPages || loading}
+                onClick={() => setPage((current) => current + 1)}
+                className="rounded-lg border border-[#E8E9E3] px-3 py-1.5 disabled:opacity-50"
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </Card>

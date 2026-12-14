@@ -72,6 +72,7 @@ export function ConfirmDialog({
   confirmLabel = 'Confirm & Record',
   cancelLabel = 'Review Again',
   tone = 'emerald', // 'emerald' | 'warning'
+  confirmDisabled = false,
 }) {
   return (
     <Modal
@@ -91,11 +92,12 @@ export function ConfirmDialog({
           <button
             type="button"
             onClick={onConfirm}
+            disabled={confirmDisabled}
             className={`rounded-xl px-4 py-2 text-xs font-semibold text-white transition-colors ${
               tone === 'warning'
                 ? 'bg-[#D49B42] hover:bg-[#BE8833]'
                 : 'bg-[#123D35] hover:bg-[#0B2C26]'
-            }`}
+            } disabled:cursor-not-allowed disabled:opacity-50`}
           >
             {confirmLabel}
           </button>

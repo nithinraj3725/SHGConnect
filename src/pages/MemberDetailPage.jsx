@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -14,91 +14,87 @@ import {
 } from 'lucide-react';
 import { useSHG } from '../context/SHGContext';
 import {
+  getMember,
+  getMemberLedger,
+  getMemberStatement,
+} from '../services/memberService';
+import { getMemberLoans } from '../services/loanService';
+import { getApiErrorMessage } from '../utils/apiErrorMessage';
+import {
   exportToCSV,
   formatCurrency,
   formatDate,
   getInitials,
 } from '../utils/formatters';
-import {
-  getLoanOutstanding,
-  getLoanRepaidAmount,
-  getLoanStatus,
-  getMemberActiveLoan,
-  getMemberOutstandingLoanAmount,
-  getMemberSavings,
-} from '../utils/finance';
 import { Card } from '../components/ui/Card';
 import { getStatusBadge, getTransactionTypeBadge } from '../components/ui/Badge';
-import { EmptyState } from '../components/ui/EmptyState';
+import { EmptyState, LoadingState } from '../components/ui/EmptyState';
 
 export function MemberDetailPage() {
   const { memberId } = useParams();
-  const {
-    members,
-    contributions,
-    loans,
-    repayments,
-    corrections,
-    ledger,
-    openQuickModal,
-  } = useSHG();
-
+  const { openQuickModal, operationsVersion } = useSHG();
+  const [member, setMember] = useState(null);
+  const [memberLoans, setMemberLoans] = useState([]);
+  const [memberContributions, setMemberContributions] = useState([]);
+  const [memberRepayments, setMemberRepayments] = useState([]);
+  const [memberStatement, setMemberStatement] = useState([]);
+  const [memberSavings, setMemberSavings] = useState(0);
+  const [memberOutstanding, setMemberOutstanding] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retryVersion, setRetryVersion] = useState(0);
   const [activeTab, setActiveTab] = useState('statement');
 
-  const member = members.find((m) => m.id === memberId);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    Promise.all([
+      getMember(memberId, { signal: controller.signal }),
+      getMemberStatement(memberId, { signal: controller.signal }),
+      getMemberLedger(memberId, { signal: controller.signal }),
+      getMemberLoans(memberId, { page: 1, limit: 100 }, { signal: controller.signal }),
+    ])
+      .then(([memberRecord, statement, memberLedger, loanResult]) => {
+        setMember(memberRecord);
+        setMemberSavings(statement.summary.totalSavings);
+        setMemberOutstanding(statement.summary.totalOutstandingLoan);
+        setMemberContributions(statement.contributions);
+        setMemberRepayments(statement.repayments);
+        setMemberStatement(memberLedger.entries);
+        setMemberLoans(loanResult.loans);
+      })
+      .catch((requestError) => {
+        if (requestError.name !== 'AbortError') {
+          setError(getApiErrorMessage(requestError, 'Could not load this member profile.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [memberId, operationsVersion, retryVersion]);
 
-  const memberSavings = useMemo(
-    () => (member ? getMemberSavings(member.id, contributions, corrections) : 0),
-    [member, contributions, corrections]
-  );
+  const activeLoan = memberLoans.find((loan) => loan.outstanding > 0) || null;
 
-  const memberOutstanding = useMemo(
-    () =>
-      member
-        ? getMemberOutstandingLoanAmount(member.id, loans, repayments, corrections)
-        : 0,
-    [member, loans, repayments, corrections]
-  );
+  if (loading) {
+    return <LoadingState message="Loading member financial statement..." />;
+  }
 
-  const activeLoan = useMemo(
-    () => (member ? getMemberActiveLoan(member.id, loans, repayments, corrections) : null),
-    [member, loans, repayments, corrections]
-  );
-
-  const memberContributions = useMemo(
-    () =>
-      contributions
-        .filter((c) => c.memberId === memberId)
-        .sort((a, b) => b.date.localeCompare(a.date)),
-    [contributions, memberId]
-  );
-
-  const memberLoans = useMemo(
-    () =>
-      loans
-        .filter((l) => l.memberId === memberId)
-        .map((l) => ({
-          ...l,
-          repaid: getLoanRepaidAmount(l.id, repayments, corrections),
-          outstanding: getLoanOutstanding(l, repayments, corrections),
-          status: getLoanStatus(l, repayments, corrections),
-        }))
-        .sort((a, b) => b.issueDate.localeCompare(a.issueDate)),
-    [loans, repayments, corrections, memberId]
-  );
-
-  const memberRepayments = useMemo(
-    () =>
-      repayments
-        .filter((r) => r.memberId === memberId)
-        .sort((a, b) => b.date.localeCompare(a.date)),
-    [repayments, memberId]
-  );
-
-  const memberStatement = useMemo(
-    () => ledger.filter((entry) => entry.memberId === memberId),
-    [ledger, memberId]
-  );
+  if (error) {
+    return (
+      <Card>
+        <div role="alert" className="text-sm text-[#C85C55]">{error}</div>
+        <button
+          type="button"
+          onClick={() => setRetryVersion((version) => version + 1)}
+          className="mt-4 rounded-xl bg-[#123D35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B2C26]"
+        >
+          Try again
+        </button>
+      </Card>
+    );
+  }
 
   if (!member) {
     return (

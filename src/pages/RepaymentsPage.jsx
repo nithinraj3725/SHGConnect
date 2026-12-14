@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Receipt,
@@ -9,55 +9,78 @@ import {
   Plus,
 } from 'lucide-react';
 import { useSHG } from '../context/SHGContext';
+import { getAdminDashboard } from '../services/dashboardService';
+import { listLoans } from '../services/loanService';
+import { listRepayments } from '../services/repaymentService';
+import { getApiErrorMessage } from '../utils/apiErrorMessage';
 import { formatCurrency, formatDate } from '../utils/formatters';
-import { getLoanOutstanding, getLoanStatus } from '../utils/finance';
 import { Card, KpiCard } from '../components/ui/Card';
 import { getStatusBadge } from '../components/ui/Badge';
 import { RepaymentForm } from '../components/forms/RepaymentForm';
-import { EmptyState } from '../components/ui/EmptyState';
+import { EmptyState, LoadingState } from '../components/ui/EmptyState';
 
 export function RepaymentsPage() {
-  const { members, loans, repayments, corrections, kpis, openQuickModal } = useSHG();
-
+  const { openQuickModal, operationsVersion } = useSHG();
+  const [repayments, setRepayments] = useState([]);
+  const [activeLoans, setActiveLoans] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 0 });
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retryVersion, setRetryVersion] = useState(0);
   const [search, setSearch] = useState('');
   const [methodFilter, setMethodFilter] = useState('All');
   const [selectedLoanId, setSelectedLoanId] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [page, setPage] = useState(1);
 
-  const memberMap = useMemo(
-    () => new Map(members.map((m) => [m.id, m])),
-    [members]
-  );
-
-  const activeLoans = useMemo(() => {
-    return loans
-      .filter((l) => getLoanStatus(l, repayments, corrections) === 'Active')
-      .map((l) => ({
-        ...l,
-        memberName: memberMap.get(l.memberId)?.fullName || l.memberId,
-        outstanding: getLoanOutstanding(l, repayments, corrections),
-      }));
-  }, [loans, repayments, corrections, memberMap]);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    Promise.all([
+      listRepayments({
+        page,
+        limit: 20,
+        ...(methodFilter !== 'All' ? { paymentMethod: methodFilter } : {}),
+        ...(from ? { from } : {}),
+        ...(to ? { to } : {}),
+      }, { signal: controller.signal }),
+      listLoans({ page: 1, limit: 100, status: 'active' }, { signal: controller.signal }),
+      getAdminDashboard({}, { signal: controller.signal }),
+    ])
+      .then(([repaymentResult, loanResult, dashboard]) => {
+        setRepayments(repaymentResult.repayments);
+        setPagination(repaymentResult.pagination);
+        setActiveLoans(loanResult.loans.filter((loan) => loan.outstanding > 0));
+        setSummary(dashboard.summary);
+      })
+      .catch((requestError) => {
+        if (requestError.name !== 'AbortError') {
+          setError(getApiErrorMessage(requestError, 'Could not load repayments.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [from, methodFilter, operationsVersion, page, retryVersion, to]);
 
   const filteredRepayments = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return [...repayments]
-      .sort((a, b) => {
-        if (a.date !== b.date) return b.date.localeCompare(a.date);
-        return b.id.localeCompare(a.id);
-      })
-      .filter((r) => {
-        const memberName = memberMap.get(r.memberId)?.fullName || '';
-        const matchesMethod =
-          methodFilter === 'All' || r.paymentMethod === methodFilter;
-        const matchesSearch =
-          !q ||
-          r.id.toLowerCase().includes(q) ||
-          r.loanId.toLowerCase().includes(q) ||
-          memberName.toLowerCase().includes(q) ||
-          (r.remarks || '').toLowerCase().includes(q);
-        return matchesMethod && matchesSearch;
-      });
-  }, [repayments, memberMap, search, methodFilter]);
+    return repayments.filter((repayment) =>
+      !q ||
+      repayment.id.toLowerCase().includes(q) ||
+      repayment.loanId.toLowerCase().includes(q) ||
+      (repayment.memberName || '').toLowerCase().includes(q) ||
+      (repayment.remarks || '').toLowerCase().includes(q)
+    );
+  }, [repayments, search]);
+
+  if (loading && repayments.length === 0 && !summary) {
+    return <LoadingState message="Loading repayments..." />;
+  }
 
   return (
     <div className="space-y-6">
@@ -86,25 +109,25 @@ export function RepaymentsPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           title="Total Repayments Collected"
-          value={formatCurrency(kpis.totalRepayments)}
-          subtitle={`${repayments.length} recorded installments`}
+        value={formatCurrency(summary?.totalRepaymentsReceived || 0)}
+        subtitle={`${summary?.totalLoansIssued || 0} loans issued`}
           badgeText="Cumulative Recovery"
           badgeVariant="success"
           icon={Receipt}
           accent="success"
         />
         <KpiCard
-          title="Today's Repayments"
-          value={formatCurrency(kpis.todayRepayments)}
-          subtitle={`${formatCurrency(kpis.currentMonthRepayments)} collected this month`}
-          badgeText="Today"
+          title="This Month's Repayments"
+          value={formatCurrency(summary?.currentMonthRepayments || 0)}
+          subtitle="Completed repayments this month"
+          badgeText="Monthly"
           badgeVariant="gold"
           icon={CalendarCheck}
           accent="gold"
         />
         <KpiCard
           title="Pending Repayment Amount"
-          value={formatCurrency(kpis.totalOutstandingLoans)}
+          value={formatCurrency(summary?.totalOutstandingLoans || 0)}
           subtitle="Total outstanding principal"
           badgeText="Receivable"
           badgeVariant="warning"
@@ -113,8 +136,8 @@ export function RepaymentsPage() {
         />
         <KpiCard
           title="Active Loans"
-          value={String(kpis.activeLoansCount)}
-          subtitle={`${kpis.activeBorrowersCount} active borrowers`}
+          value={String(summary?.activeLoansCount || 0)}
+          subtitle={`${summary?.activeBorrowersCount || 0} active borrowers`}
           badgeText="In Repayment"
           badgeVariant="neutral"
           icon={Landmark}
@@ -187,13 +210,21 @@ export function RepaymentsPage() {
 
       {/* Repayment History Table */}
       <Card padding="p-0">
+        {error && (
+          <div role="alert" className="m-5 rounded-xl border border-[#C85C55]/25 bg-[#C85C55]/8 px-3.5 py-2.5 text-xs text-[#C85C55]">
+            {error}
+            <button type="button" className="ml-3 font-semibold underline" onClick={() => setRetryVersion((version) => version + 1)}>
+              Retry
+            </button>
+          </div>
+        )}
         <div className="flex flex-col gap-3 border-b border-[#E8E9E3] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div>
             <h3 className="text-sm font-semibold text-[#26352F]">
               Repayment History
             </h3>
             <p className="mt-0.5 text-xs text-[#77817A]">
-              Showing {filteredRepayments.length} of {repayments.length} repayments
+              Showing {filteredRepayments.length} of {pagination.total} repayments
             </p>
           </div>
 
@@ -211,7 +242,10 @@ export function RepaymentsPage() {
 
             <select
               value={methodFilter}
-              onChange={(e) => setMethodFilter(e.target.value)}
+              onChange={(e) => {
+                setPage(1);
+                setMethodFilter(e.target.value);
+              }}
               className="rounded-xl border border-[#E8E9E3] bg-white px-3 py-2 text-xs text-[#26352F] outline-none focus:border-[#123D35]"
             >
               <option value="All">All Methods</option>
@@ -219,16 +253,48 @@ export function RepaymentsPage() {
               <option value="Cash">Cash</option>
               <option value="Bank Transfer">Bank Transfer</option>
             </select>
+            <input
+              type="date"
+              aria-label="Repayments from date"
+              value={from}
+              onChange={(event) => {
+                setPage(1);
+                setFrom(event.target.value);
+              }}
+              className="rounded-xl border border-[#E8E9E3] bg-white px-3 py-2 text-xs text-[#26352F]"
+            />
+            <input
+              type="date"
+              aria-label="Repayments to date"
+              value={to}
+              onChange={(event) => {
+                setPage(1);
+                setTo(event.target.value);
+              }}
+              className="rounded-xl border border-[#E8E9E3] bg-white px-3 py-2 text-xs text-[#26352F]"
+            />
           </div>
         </div>
 
-        {filteredRepayments.length === 0 ? (
+        {loading ? (
+          <div className="p-6"><LoadingState message="Refreshing repayments..." /></div>
+        ) : filteredRepayments.length === 0 ? (
           <div className="p-6">
-            <EmptyState
-              icon={Receipt}
-              title="No repayments match your filter"
-              description="Clear your search query or payment method filter to view all repayments."
-            />
+            {error ? (
+              <EmptyState
+                icon={Receipt}
+                title="Repayments are unavailable"
+                description="Retry the request to reload repayment data."
+                actionLabel="Retry"
+                onAction={() => setRetryVersion((version) => version + 1)}
+              />
+            ) : (
+              <EmptyState
+                icon={Receipt}
+                title="No repayments match your filter"
+                description="Clear your search query or payment method filter to view all repayments."
+              />
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -246,9 +312,7 @@ export function RepaymentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E8E9E3]">
-                {filteredRepayments.map((r) => {
-                  const member = memberMap.get(r.memberId);
-                  return (
+                {filteredRepayments.map((r) => (
                     <tr key={r.id} className="hover:bg-[#F6F4ED]/45">
                       <td className="px-5 py-3.5 font-mono text-[11px] font-medium text-[#26352F]">
                         {r.id}
@@ -266,7 +330,7 @@ export function RepaymentsPage() {
                           to={`/members/${r.memberId}`}
                           className="font-medium text-[#26352F] hover:text-[#123D35] hover:underline"
                         >
-                          {member?.fullName || r.memberId}
+                          {r.memberName || r.memberId}
                         </Link>
                       </td>
                       <td className="px-4 py-3.5 text-[#77817A] whitespace-nowrap">
@@ -281,10 +345,34 @@ export function RepaymentsPage() {
                         {getStatusBadge(r.status)}
                       </td>
                     </tr>
-                  );
-                })}
+                ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {pagination.totalPages > 1 && (
+          <div className="flex items-center justify-between border-t border-[#E8E9E3] px-5 py-3 text-xs">
+            <span className="text-[#77817A]">
+              Page {pagination.page} of {pagination.totalPages} · {pagination.total} repayments
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((current) => current - 1)}
+                className="rounded-lg border border-[#E8E9E3] px-3 py-1.5 disabled:opacity-50"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={page >= pagination.totalPages || loading}
+                onClick={() => setPage((current) => current + 1)}
+                className="rounded-lg border border-[#E8E9E3] px-3 py-1.5 disabled:opacity-50"
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </Card>

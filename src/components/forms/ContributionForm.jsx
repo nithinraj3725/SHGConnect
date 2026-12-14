@@ -1,34 +1,59 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PiggyBank, AlertCircle } from 'lucide-react';
 import { useSHG } from '../../context/SHGContext';
+import { useToast } from '../../context/ToastContext';
+import { createContribution } from '../../services/contributionService';
+import { listMembers, getMemberStatement } from '../../services/memberService';
+import { useIdempotencyKey } from '../../hooks/useIdempotencyKey';
+import { getApiErrorMessage } from '../../utils/apiErrorMessage';
 import { formatCurrency, getTodayISO } from '../../utils/formatters';
-import { getMemberSavings } from '../../utils/finance';
 import { ConfirmDialog } from '../ui/Modal';
 
 export function ContributionForm({ defaultMemberId = '', onSuccess, onCancel }) {
-  const { members, contributions, corrections, settings, recordContribution } = useSHG();
-  const activeMembers = members.filter((m) => m.status === 'Active');
+  const { settings, operationsVersion, notifyOperationsChanged } = useSHG();
+  const { showToast } = useToast();
+  const [getIdempotencyKey, resetIdempotencyKey] = useIdempotencyKey();
 
+  const [activeMembers, setActiveMembers] = useState([]);
+  const [membersLoading, setMembersLoading] = useState(true);
   const [memberId, setMemberId] = useState(defaultMemberId);
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(getTodayISO());
   const [paymentMethod, setPaymentMethod] = useState('UPI');
   const [remarks, setRemarks] = useState('');
   const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState('');
+  const [selectedMemberSavings, setSelectedMemberSavings] = useState(null);
+  const [savingsLoading, setSavingsLoading] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const submitLock = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listMembers({ page: 1, limit: 100, status: 'active' }, { signal: controller.signal })
+      .then(({ members }) => setActiveMembers(members))
+      .catch((error) => {
+        if (error.name !== 'AbortError') {
+          setFormError(getApiErrorMessage(error, 'Could not load active members.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setMembersLoading(false);
+      });
+    return () => controller.abort();
+  }, [operationsVersion]);
 
   useEffect(() => {
     if (defaultMemberId) {
       setMemberId(defaultMemberId);
-      const m = members.find((item) => item.id === defaultMemberId);
-      if (m) setAmount(String(m.weeklyContributionAmount || settings.weeklyContributionAmount));
     }
-  }, [defaultMemberId, members, settings.weeklyContributionAmount]);
+  }, [defaultMemberId]);
 
   const handleMemberChange = (nextId) => {
     setMemberId(nextId);
     setErrors((prev) => ({ ...prev, memberId: undefined }));
-    const m = members.find((item) => item.id === nextId);
+    const m = activeMembers.find((item) => item.id === nextId);
     if (m && !amount) {
       setAmount(String(m.weeklyContributionAmount || settings.weeklyContributionAmount));
     } else if (m) {
@@ -36,10 +61,29 @@ export function ContributionForm({ defaultMemberId = '', onSuccess, onCancel }) 
     }
   };
 
-  const selectedMember = members.find((m) => m.id === memberId);
-  const selectedMemberSavings = selectedMember
-    ? getMemberSavings(selectedMember.id, contributions, corrections)
-    : 0;
+  const selectedMember = activeMembers.find((member) => member.id === memberId);
+
+  useEffect(() => {
+    if (!memberId) {
+      setSelectedMemberSavings(null);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setSavingsLoading(true);
+    setSelectedMemberSavings(null);
+    getMemberStatement(memberId, { signal: controller.signal })
+      .then((statement) => setSelectedMemberSavings(statement.summary.totalSavings))
+      .catch((error) => {
+        if (error.name !== 'AbortError') {
+          setFormError(getApiErrorMessage(error, 'Could not load member savings.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSavingsLoading(false);
+      });
+    return () => controller.abort();
+  }, [memberId]);
 
   const validate = () => {
     const nextErrors = {};
@@ -59,26 +103,51 @@ export function ContributionForm({ defaultMemberId = '', onSuccess, onCancel }) 
     setConfirmOpen(true);
   };
 
-  const handleConfirm = () => {
-    const res = recordContribution({
+  const handleConfirm = async () => {
+    if (submitLock.current) return;
+    submitLock.current = true;
+    setIsSubmitting(true);
+    setFormError('');
+    const contribution = {
       memberId,
       amount: Number(amount),
       date,
       paymentMethod,
-      remarks,
-    });
-    setConfirmOpen(false);
-    if (res.success) {
+      notes: remarks,
+    };
+
+    try {
+      const key = getIdempotencyKey(contribution);
+      const savedContribution = await createContribution(contribution, key);
+      resetIdempotencyKey();
+      notifyOperationsChanged();
+      showToast({
+        type: 'success',
+        title: 'Contribution Recorded',
+        message: `${formatCurrency(savedContribution.amount)} recorded for ${selectedMember?.fullName || memberId} (${savedContribution.id}).`,
+      });
+      setConfirmOpen(false);
       setAmount('');
       setRemarks('');
       if (!defaultMemberId) setMemberId('');
-      onSuccess?.(res.record);
+      onSuccess?.(savedContribution);
+    } catch (error) {
+      setConfirmOpen(false);
+      setFormError(getApiErrorMessage(error, 'Could not record this contribution.'));
+    } finally {
+      submitLock.current = false;
+      setIsSubmitting(false);
     }
   };
 
   return (
     <>
       <form onSubmit={handleSubmit} className="space-y-4">
+        {formError && (
+          <div role="alert" className="rounded-xl border border-[#C85C55]/25 bg-[#C85C55]/8 px-3.5 py-2.5 text-xs text-[#C85C55]">
+            {formError}
+          </div>
+        )}
         <div>
           <label className="mb-1.5 block text-xs font-medium text-[#26352F]">
             Select Member <span className="text-[#C85C55]">*</span>
@@ -90,7 +159,7 @@ export function ContributionForm({ defaultMemberId = '', onSuccess, onCancel }) 
               errors.memberId ? 'border-[#C85C55]' : 'border-[#E8E9E3]'
             }`}
           >
-            <option value="">Choose an active member...</option>
+            <option value="">{membersLoading ? 'Loading active members…' : 'Choose an active member...'}</option>
             {activeMembers.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.fullName} ({m.id}) — Weekly: ₹{m.weeklyContributionAmount}
@@ -106,7 +175,9 @@ export function ContributionForm({ defaultMemberId = '', onSuccess, onCancel }) 
             <div className="mt-2 flex items-center justify-between rounded-xl bg-[#F6F4ED] px-3 py-2 text-xs">
               <span className="text-[#77817A]">Current Member Savings</span>
               <span className="font-semibold text-[#123D35] tabular-nums">
-                {formatCurrency(selectedMemberSavings)}
+                {savingsLoading
+                  ? 'Loading…'
+                  : formatCurrency(selectedMemberSavings ?? 0)}
               </span>
             </div>
           )}
@@ -119,8 +190,8 @@ export function ContributionForm({ defaultMemberId = '', onSuccess, onCancel }) 
             </label>
             <input
               type="number"
-              min="1"
-              step="1"
+              min="0.01"
+              step="0.01"
               placeholder="e.g. 500"
               value={amount}
               onChange={(e) => {
@@ -203,10 +274,11 @@ export function ContributionForm({ defaultMemberId = '', onSuccess, onCancel }) 
           )}
           <button
             type="submit"
+            disabled={isSubmitting || membersLoading || activeMembers.length === 0}
             className="inline-flex items-center gap-2 rounded-xl bg-[#123D35] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#0B2C26]"
           >
             <PiggyBank className="h-4 w-4 text-[#C6A66B]" />
-            Record Contribution
+            {isSubmitting ? 'Recording…' : 'Record Contribution'}
           </button>
         </div>
       </form>
@@ -218,6 +290,7 @@ export function ContributionForm({ defaultMemberId = '', onSuccess, onCancel }) 
         title="Confirm Savings Contribution"
         message="Please review the contribution details before adding this entry to the group ledger."
         confirmLabel="Confirm Contribution"
+        confirmDisabled={isSubmitting}
         details={[
           { label: 'Member', value: selectedMember ? `${selectedMember.fullName} (${selectedMember.id})` : '—' },
           { label: 'Amount', value: formatCurrency(Number(amount || 0)) },

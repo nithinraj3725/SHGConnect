@@ -1,24 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Receipt } from 'lucide-react';
 import { useSHG } from '../../context/SHGContext';
+import { useToast } from '../../context/ToastContext';
+import { createRepayment } from '../../services/repaymentService';
+import { listLoans } from '../../services/loanService';
+import { useIdempotencyKey } from '../../hooks/useIdempotencyKey';
+import { getApiErrorMessage } from '../../utils/apiErrorMessage';
 import { formatCurrency, getTodayISO } from '../../utils/formatters';
-import { getLoanOutstanding, validateRepayment } from '../../utils/finance';
 import { ConfirmDialog } from '../ui/Modal';
 
 export function RepaymentForm({ defaultLoanId = '', onSuccess, onCancel }) {
-  const { members, loans, repayments, corrections, recordRepayment } = useSHG();
+  const { operationsVersion, notifyOperationsChanged } = useSHG();
+  const { showToast } = useToast();
+  const [getIdempotencyKey, resetIdempotencyKey] = useIdempotencyKey();
 
-  const activeLoans = loans
-    .map((loan) => {
-      const outstanding = getLoanOutstanding(loan, repayments, corrections);
-      const member = members.find((m) => m.id === loan.memberId);
-      return {
-        ...loan,
-        outstanding,
-        memberName: member?.fullName || loan.memberId,
-      };
-    })
-    .filter((l) => l.outstanding > 0);
+  const [activeLoans, setActiveLoans] = useState([]);
+  const [loansLoading, setLoansLoading] = useState(true);
 
   const [loanId, setLoanId] = useState(defaultLoanId);
   const [amount, setAmount] = useState('');
@@ -26,60 +23,93 @@ export function RepaymentForm({ defaultLoanId = '', onSuccess, onCancel }) {
   const [paymentMethod, setPaymentMethod] = useState('UPI');
   const [remarks, setRemarks] = useState('');
   const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const submitLock = useRef(false);
 
   useEffect(() => {
     if (defaultLoanId) setLoanId(defaultLoanId);
   }, [defaultLoanId]);
 
-  const selectedLoan = activeLoans.find((l) => l.id === loanId) || null;
-  const outstandingBalance = selectedLoan ? selectedLoan.outstanding : 0;
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoansLoading(true);
+    listLoans({ page: 1, limit: 100, status: 'active' }, { signal: controller.signal })
+      .then(({ loans }) => setActiveLoans(loans.filter((loan) => loan.outstanding > 0)))
+      .catch((error) => {
+        if (error.name !== 'AbortError') {
+          setFormError(getApiErrorMessage(error, 'Could not load active loans.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoansLoading(false);
+      });
+    return () => controller.abort();
+  }, [operationsVersion]);
 
-  const liveValidation = validateRepayment({
-    loanId,
-    amount: amount || 0,
-    loans,
-    repayments,
-    corrections,
-  });
+  const selectedLoan = activeLoans.find((l) => l.id === loanId) || null;
+  const outstandingBalance = selectedLoan?.outstanding || 0;
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const validation = validateRepayment({
-      loanId,
-      amount,
-      loans,
-      repayments,
-      corrections,
-    });
-    const nextErrors = { ...validation.errors };
+    const nextErrors = {};
+    if (!selectedLoan) nextErrors.loanId = 'Please select an active loan with an outstanding balance.';
+    if (!amount || !Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+      nextErrors.amount = 'Enter a positive repayment amount.';
+    }
     if (!date) nextErrors.date = 'Repayment date is required.';
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
     setConfirmOpen(true);
   };
 
-  const handleConfirm = () => {
-    const res = recordRepayment({
+  const handleConfirm = async () => {
+    if (submitLock.current || loansLoading) return;
+    submitLock.current = true;
+    setIsSubmitting(true);
+    setFormError('');
+    const repayment = {
       loanId,
       amount: Number(amount),
       date,
       paymentMethod,
-      remarks,
-    });
-    setConfirmOpen(false);
-    if (res.success) {
+      notes: remarks,
+    };
+
+    try {
+      const key = getIdempotencyKey(repayment);
+      const savedRepayment = await createRepayment(repayment, key);
+      resetIdempotencyKey();
+      notifyOperationsChanged();
+      showToast({
+        type: 'success',
+        title: 'Repayment Recorded',
+        message: `${formatCurrency(savedRepayment.amount)} credited to ${savedRepayment.loanId} (${savedRepayment.id}).`,
+      });
+      setConfirmOpen(false);
       setAmount('');
       setRemarks('');
       if (!defaultLoanId) setLoanId('');
       setErrors({});
-      onSuccess?.(res.record);
+      onSuccess?.(savedRepayment);
+    } catch (error) {
+      setConfirmOpen(false);
+      setFormError(getApiErrorMessage(error, 'Could not record this repayment.'));
+    } finally {
+      submitLock.current = false;
+      setIsSubmitting(false);
     }
   };
 
   return (
     <>
       <form onSubmit={handleSubmit} className="space-y-4">
+        {formError && (
+          <div role="alert" className="rounded-xl border border-[#C85C55]/25 bg-[#C85C55]/8 px-3.5 py-2.5 text-xs text-[#C85C55]">
+            {formError}
+          </div>
+        )}
         <div>
           <label className="mb-1.5 block text-xs font-medium text-[#26352F]">
             Select Active Loan <span className="text-[#C85C55]">*</span>
@@ -95,7 +125,7 @@ export function RepaymentForm({ defaultLoanId = '', onSuccess, onCancel }) {
             }`}
           >
             <option value="">
-              {activeLoans.length === 0 ? 'No active unpaid loans' : 'Choose an active loan...'}
+              {loansLoading ? 'Loading active loans…' : activeLoans.length === 0 ? 'No active unpaid loans' : 'Choose an active loan...'}
             </option>
             {activeLoans.map((l) => (
               <option key={l.id} value={l.id}>
@@ -151,8 +181,8 @@ export function RepaymentForm({ defaultLoanId = '', onSuccess, onCancel }) {
             </div>
             <input
               type="number"
-              min="1"
-              step="1"
+              min="0.01"
+              step="0.01"
               placeholder={selectedLoan ? `Max ${formatCurrency(outstandingBalance)}` : 'Enter amount'}
               value={amount}
               onChange={(e) => {
@@ -165,10 +195,15 @@ export function RepaymentForm({ defaultLoanId = '', onSuccess, onCancel }) {
                   : 'border-[#E8E9E3]'
               }`}
             />
-            {(errors.amount || (selectedLoan && Number(amount) > outstandingBalance)) && (
+            {errors.amount && (
               <p className="mt-1 flex items-start gap-1 text-xs text-[#C85C55]">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{errors.amount || liveValidation.errors.amount}</span>
+                <span>{errors.amount}</span>
+              </p>
+            )}
+            {selectedLoan && (
+              <p className="mt-1 text-[11px] text-[#77817A]">
+                The server validates the outstanding balance before recording this repayment.
               </p>
             )}
           </div>
@@ -236,11 +271,11 @@ export function RepaymentForm({ defaultLoanId = '', onSuccess, onCancel }) {
           )}
           <button
             type="submit"
-            disabled={activeLoans.length === 0}
+            disabled={isSubmitting || loansLoading || activeLoans.length === 0}
             className="inline-flex items-center gap-2 rounded-xl bg-[#123D35] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#0B2C26] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Receipt className="h-4 w-4 text-[#C6A66B]" />
-            Record Repayment
+            {isSubmitting ? 'Recording…' : 'Record Repayment'}
           </button>
         </div>
       </form>
@@ -252,14 +287,12 @@ export function RepaymentForm({ defaultLoanId = '', onSuccess, onCancel }) {
         title="Confirm Loan Repayment"
         message="This repayment will reduce the borrower's outstanding balance and increase the Available Loan Pool."
         confirmLabel="Confirm Repayment"
+        confirmDisabled={isSubmitting}
         details={[
           { label: 'Loan ID', value: selectedLoan?.id || '—' },
           { label: 'Member', value: selectedLoan?.memberName || '—' },
           { label: 'Repayment Amount', value: formatCurrency(Number(amount || 0)) },
-          {
-            label: 'Remaining Balance',
-            value: formatCurrency(Math.max(0, outstandingBalance - Number(amount || 0))),
-          },
+          { label: 'Outstanding Balance', value: formatCurrency(outstandingBalance) },
         ]}
       />
     </>

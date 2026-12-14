@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, UserPlus, Save } from 'lucide-react';
 import { useSHG } from '../../context/SHGContext';
+import { useToast } from '../../context/ToastContext';
+import { createMember, updateMember } from '../../services/memberService';
+import { getApiErrorMessage } from '../../utils/apiErrorMessage';
 import { getTodayISO } from '../../utils/formatters';
 
 export function MemberForm({ existingMember = null, onSuccess, onCancel }) {
-  const { settings, addMember, updateMember } = useSHG();
+  const { settings, notifyOperationsChanged } = useSHG();
+  const { showToast } = useToast();
   const isEditing = Boolean(existingMember);
 
   const [fullName, setFullName] = useState(existingMember?.fullName || '');
@@ -16,6 +20,9 @@ export function MemberForm({ existingMember = null, onSuccess, onCancel }) {
   );
   const [status, setStatus] = useState(existingMember?.status || 'Active');
   const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitLock = useRef(false);
 
   useEffect(() => {
     if (existingMember) {
@@ -51,34 +58,48 @@ export function MemberForm({ existingMember = null, onSuccess, onCancel }) {
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) return;
+    if (submitLock.current) return;
 
-    if (isEditing) {
-      updateMember(existingMember.id, {
+    submitLock.current = true;
+    setIsSubmitting(true);
+    setFormError('');
+    const memberInput = {
         fullName: fullName.trim(),
         phone: phone.trim(),
         address: address.trim(),
         joiningDate,
         weeklyContributionAmount: Number(weeklyContributionAmount),
-        status,
+      };
+
+    try {
+      const savedMember = isEditing
+        ? await updateMember(existingMember.id, { ...memberInput, status })
+        : await createMember(memberInput);
+      notifyOperationsChanged();
+      showToast({
+        type: 'success',
+        title: isEditing ? 'Member Updated' : 'Member Added',
+        message: `${savedMember.fullName} (${savedMember.id}) has been saved.`,
       });
-      onSuccess?.(existingMember);
-    } else {
-      const created = addMember({
-        fullName,
-        phone,
-        address,
-        joiningDate,
-        weeklyContributionAmount,
-      });
-      onSuccess?.(created);
+      onSuccess?.(savedMember);
+    } catch (error) {
+      setFormError(getApiErrorMessage(error, 'Could not save this member.'));
+    } finally {
+      submitLock.current = false;
+      setIsSubmitting(false);
     }
   };
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {formError && (
+        <div role="alert" className="rounded-xl border border-[#C85C55]/25 bg-[#C85C55]/8 px-3.5 py-2.5 text-xs text-[#C85C55]">
+          {formError}
+        </div>
+      )}
       <div>
         <label className="mb-1.5 block text-xs font-medium text-[#26352F]">
           Full Name <span className="text-[#C85C55]">*</span>
@@ -221,9 +242,10 @@ export function MemberForm({ existingMember = null, onSuccess, onCancel }) {
         )}
         <button
           type="submit"
+          disabled={isSubmitting}
           className="inline-flex items-center gap-2 rounded-xl bg-[#123D35] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#0B2C26]"
         >
-          {isEditing ? (
+          {isSubmitting ? 'Saving…' : isEditing ? (
             <>
               <Save className="h-4 w-4 text-[#C6A66B]" /> Save Changes
             </>

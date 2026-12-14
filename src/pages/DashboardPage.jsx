@@ -49,7 +49,7 @@ const DATE_FILTERS = [
 ];
 
 export function DashboardPage() {
-  const { openQuickModal } = useSHG();
+  const { openQuickModal, operationsVersion } = useSHG();
   const [dateRange, setDateRange] = useState('6m');
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -78,7 +78,7 @@ export function DashboardPage() {
       });
 
     return () => controller.abort();
-  }, [requestRange, retryVersion]);
+  }, [requestRange, retryVersion, operationsVersion]);
 
   const ledger = dashboard?.recentTransactions || [];
   const filteredTransactions = useMemo(() => {
