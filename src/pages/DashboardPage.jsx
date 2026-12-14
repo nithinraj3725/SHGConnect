@@ -39,6 +39,7 @@ import { Card, KpiCard } from '../components/ui/Card';
 import { getStatusBadge, getTransactionTypeBadge } from '../components/ui/Badge';
 import { ChartTooltip } from '../components/charts/ChartTooltip';
 import { LoadingState } from '../components/ui/EmptyState';
+import { getDashboardDateRange } from '../utils/dashboardDateRange';
 
 const DATE_FILTERS = [
   { id: '6m', label: 'Last 6 Months', months: 6 },
@@ -46,17 +47,6 @@ const DATE_FILTERS = [
   { id: '1m', label: 'This Month', months: 1 },
   { id: 'all', label: 'All Time', months: 0 },
 ];
-
-function getDashboardDateRange(dateRange) {
-  if (dateRange === 'all') return {};
-  const months = dateRange === '1m' ? 6 : dateRange === '3m' ? 3 : 6;
-  const now = new Date();
-  const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months + 1, 1));
-  return {
-    from: from.toISOString().slice(0, 10),
-    to: now.toISOString().slice(0, 10),
-  };
-}
 
 export function DashboardPage() {
   const { openQuickModal } = useSHG();

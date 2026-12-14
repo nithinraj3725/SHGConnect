@@ -9,6 +9,7 @@
 5. Sign in with an account registered in the backend database.
 
 The login page does not provide demo credentials. The backend determines the user's role and sets an HTTP-only authentication cookie. The browser sends that cookie on API requests; it is not stored in local storage.
+The API starts listening only after MongoDB connects. `GET /api/health` returns HTTP 503 until the database is ready.
 
 ## Dashboard APIs
 
