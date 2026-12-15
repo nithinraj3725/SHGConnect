@@ -16,6 +16,7 @@ import { errorHandler } from './middleware/errorHandler.js';
 import { notFound } from './middleware/notFound.js';
 import healthRoutes from './routes/health.routes.js';
 import groupRoutes from './routes/group.routes.js';
+import aiRoutes from './routes/ai.routes.js';
 
 const app = express();
 const apiRateLimit = rateLimit({
@@ -53,6 +54,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/ledger', ledgerRoutes);
 app.use('/api/loans', loanRoutes);
 app.use('/api/repayments', repaymentRoutes);
+app.use('/api/ai', aiRoutes);
 app.use('/api', healthRoutes);
 
 app.use(notFound);

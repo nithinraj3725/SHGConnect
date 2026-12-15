@@ -8,6 +8,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Settings,
+  Sparkles,
   LogOut,
   ChevronLeft,
   ChevronRight,
@@ -25,6 +26,7 @@ const NAV_ITEMS = [
   { label: 'Repayments', to: '/repayments', icon: Receipt },
   { label: 'Transactions', to: '/transactions', icon: ArrowLeftRight },
   { label: 'Reports & Analytics', to: '/reports', icon: BarChart3 },
+  { label: 'AI Assistant', to: '/ai-assistant', icon: Sparkles },
   { label: 'Settings', to: '/settings', icon: Settings },
 ];
 

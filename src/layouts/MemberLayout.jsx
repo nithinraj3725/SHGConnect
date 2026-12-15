@@ -1,11 +1,17 @@
 import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Calendar, LogOut, ShieldCheck, UserCheck } from 'lucide-react';
+import { Calendar, FileText, LogOut, ShieldCheck, Sparkles, UserCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSHG } from '../context/SHGContext';
 import { formatDate, getInitials, getTodayISO } from '../utils/formatters';
 import { Logo } from '../components/ui/Logo';
 import { ConfirmDialog } from '../components/ui/Modal';
+
+const MEMBER_NAV_ITEMS = [
+  { label: 'My Dashboard', to: '/member-dashboard', icon: UserCheck },
+  { label: 'AI Assistant', to: '/member-ai-assistant', icon: Sparkles },
+  { label: 'My Reports', to: '/member-reports', icon: FileText },
+];
 
 export function MemberLayout() {
   const navigate = useNavigate();
@@ -30,19 +36,26 @@ export function MemberLayout() {
               <UserCheck className="h-3.5 w-3.5" />
               Member Portal
             </span>
-            <nav aria-label="Member navigation" className="hidden items-center gap-2 sm:flex">
-              <NavLink
-                to="/member-dashboard"
-                className={({ isActive }) =>
-                  `rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
-                    isActive
-                      ? 'bg-white/12 text-white'
-                      : 'text-white/70 hover:bg-white/8 hover:text-white'
-                  }`
-                }
-              >
-                My Dashboard
-              </NavLink>
+            <nav aria-label="Member navigation" className="hidden items-center gap-1 lg:flex">
+              {MEMBER_NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    className={({ isActive }) =>
+                      `inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors ${
+                        isActive
+                          ? 'bg-white/12 text-white'
+                          : 'text-white/70 hover:bg-white/8 hover:text-white'
+                      }`
+                    }
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {item.label}
+                  </NavLink>
+                );
+              })}
               <span className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-[11px] text-white/65">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#C6A66B]" />
                 Read-only
@@ -80,6 +93,29 @@ export function MemberLayout() {
             </button>
           </div>
         </div>
+        <nav aria-label="Member navigation" className="flex items-center gap-1 overflow-x-auto border-t border-white/10 px-3 py-2 lg:hidden">
+          {MEMBER_NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) =>
+                  `inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-medium transition-colors ${
+                    isActive ? 'bg-white/12 text-white' : 'text-white/70 hover:bg-white/8 hover:text-white'
+                  }`
+                }
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {item.label}
+              </NavLink>
+            );
+          })}
+          <span className="ml-auto inline-flex shrink-0 items-center gap-1 px-2 text-[10px] text-white/65">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#C6A66B]" />
+            Read-only
+          </span>
+        </nav>
       </header>
 
       <main className="mx-auto max-w-[1320px] px-4 py-6 sm:px-6 lg:px-8">

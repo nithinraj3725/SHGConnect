@@ -75,4 +75,25 @@
   .print-break-inside-avoid {
     break-inside: avoid;
   }
+
+  body.ai-report-printing #root * {
+    visibility: hidden !important;
+  }
+
+  body.ai-report-printing .ai-report-printable,
+  body.ai-report-printing .ai-report-printable * {
+    visibility: visible !important;
+  }
+
+  body.ai-report-printing .ai-report-printable {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    padding: 1.5rem !important;
+    background: #FFFFFF !important;
+  }
+
+  body.ai-report-printing .ai-report-control {
+    display: none !important;
+  }
 }

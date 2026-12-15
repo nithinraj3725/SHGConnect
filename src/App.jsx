@@ -20,6 +20,8 @@ import { TransactionsPage } from './pages/TransactionsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { MemberDashboardPage } from './pages/MemberDashboardPage';
+import { AIAssistantPage } from './pages/AIAssistantPage';
+import { MemberReportsPage } from './pages/MemberReportsPage';
 import { LoadingState } from './components/ui/EmptyState';
 
 function EntryRedirect() {
@@ -77,6 +79,7 @@ function AppRoutes() {
           <Route path="/repayments" element={<RepaymentsPage />} />
           <Route path="/transactions" element={<TransactionsPage />} />
           <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/ai-assistant" element={<AIAssistantPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
       </Route>
@@ -85,6 +88,8 @@ function AppRoutes() {
       <Route element={<ProtectedRoute allowedRoles={['member']} />}>
         <Route element={<MemberLayout />}>
           <Route path="/member-dashboard" element={<MemberDashboardPage />} />
+          <Route path="/member-ai-assistant" element={<AIAssistantPage />} />
+          <Route path="/member-reports" element={<MemberReportsPage />} />
         </Route>
       </Route>
 

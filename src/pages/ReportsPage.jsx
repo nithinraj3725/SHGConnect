@@ -40,6 +40,7 @@ import { Card } from '../components/ui/Card';
 import { getStatusBadge } from '../components/ui/Badge';
 import { ChartTooltip } from '../components/charts/ChartTooltip';
 import { EmptyState, LoadingState } from '../components/ui/EmptyState';
+import { AIReportGenerator } from '../components/ai/AIReportGenerator';
 
 const REPORT_TABS = [
   { id: 'monthly-summary', label: 'Monthly Financial Summary', icon: FileSpreadsheet },
@@ -159,23 +160,31 @@ export function ReportsPage() {
   const outstandingLoansReport = loanDisbursementReport.filter((loan) => loan.outstanding > 0);
 
   if (loading) {
-    return <LoadingState message="Loading backend financial reports..." />;
+    return (
+      <div className="space-y-6">
+        <AIReportGenerator role={currentUser?.role} />
+        <LoadingState message="Loading backend financial reports..." />
+      </div>
+    );
   }
 
   if (error || !dashboard) {
     return (
-      <Card>
-        <div role="alert" className="text-sm text-[#C85C55]">
-          {error || 'Report data is unavailable.'}
-        </div>
-        <button
-          type="button"
-          onClick={() => setRetryVersion((version) => version + 1)}
-          className="mt-4 rounded-xl bg-[#123D35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B2C26]"
-        >
-          Retry
-        </button>
-      </Card>
+      <div className="space-y-6">
+        <AIReportGenerator role={currentUser?.role} />
+        <Card>
+          <div role="alert" className="text-sm text-[#C85C55]">
+            {error || 'Report data is unavailable.'}
+          </div>
+          <button
+            type="button"
+            onClick={() => setRetryVersion((version) => version + 1)}
+            className="mt-4 rounded-xl bg-[#123D35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B2C26]"
+          >
+            Retry
+          </button>
+        </Card>
+      </div>
     );
   }
 
@@ -273,6 +282,7 @@ export function ReportsPage() {
 
   return (
     <div className="space-y-6">
+      <AIReportGenerator role={currentUser?.role} />
       {/* Print-Only Header */}
       <div className="hidden print-only mb-6 border-b border-[#E8E9E3] pb-4">
         <h1 className="text-xl font-bold text-[#123D35]">

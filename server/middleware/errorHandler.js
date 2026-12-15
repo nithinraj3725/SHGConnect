@@ -6,9 +6,11 @@ export function errorHandler(error, _request, response, next) {
   const statusCode = Number(error.statusCode || error.status) || 500;
   const safeStatusCode = statusCode >= 400 && statusCode <= 599 ? statusCode : 500;
   const message =
-    safeStatusCode < 500 ? error.message : 'Internal server error.';
+    safeStatusCode < 500 || error.expose
+      ? error.message
+      : 'Internal server error.';
 
-  if (safeStatusCode >= 500) {
+  if (safeStatusCode >= 500 && !error.expose) {
     console.error('[api] Unhandled request error:', error);
   }
 

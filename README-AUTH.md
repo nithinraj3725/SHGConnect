@@ -25,6 +25,8 @@ The root `vercel.json` configures the Vite build output and SPA route fallback. 
 
 The root `render.yaml` configures a free Express service with `server` as its root, `npm install` / `npm start`, and `/api/health` as its health check. Set `MONGODB_URI` to the existing Atlas connection string and `CLIENT_ORIGIN` to the exact deployed frontend origin in Render's environment settings. Render generates `JWT_SECRET` for a new service. The production API uses secure `SameSite=None` authentication cookies for cross-origin browser requests. Before connecting the backend, add the service's regional outbound IP ranges from Render's **Connect → Outbound** panel to the Atlas Network Access list; never allow `0.0.0.0/0`. Render free web services sleep after 15 minutes without traffic and can take about a minute to wake; use a paid instance if that delay is unsuitable for a demonstration.
 
+The AI Assistant and AI Financial Report Generator use Google's Gemini API from the backend only. Add `GEMINI_API_KEY` to the Render backend environment settings and redeploy the backend; the key must never be added to Vercel or frontend environment variables. Without this setting, the rest of the application remains available and AI requests return a clear configuration error. The AI endpoints use server-derived account/group identity and expose a member's own records or the authenticated administrator's group aggregates only.
+
 ## Dashboard APIs
 
 - `GET /api/dashboard/admin?from=YYYY-MM-DD&to=YYYY-MM-DD` returns the authenticated admin's group summary, monthly financial analytics, recent ledger entries, and member activity.
@@ -50,4 +52,11 @@ Registration and authentication API tests can be run with:
 ```powershell
 cd server
 node --test tests/registration.test.js tests/auth.test.js tests/members.test.js
+```
+
+AI endpoint and data-scope tests use an isolated in-memory MongoDB replica set and a mocked Gemini provider:
+
+```powershell
+cd server
+npm run test:ai
 ```

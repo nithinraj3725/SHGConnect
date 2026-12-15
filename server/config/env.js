@@ -56,4 +56,5 @@ export const config = {
   jwtSecret,
   jwtExpirySeconds,
   authCookieName,
+  geminiApiKey: process.env.GEMINI_API_KEY?.trim() || null,
 };
