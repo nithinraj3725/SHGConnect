@@ -23,7 +23,7 @@ Member accounts are read-only: the member portal exposes the authenticated membe
 
 The root `vercel.json` configures the Vite build output and SPA route fallback. Set `VITE_API_BASE_URL` in the Vercel project to the deployed backend URL ending in `/api`.
 
-The root `render.yaml` configures the Express service with `server` as its root, `npm install` / `npm start`, and `/api/health` as its health check. Set `MONGODB_URI` to the existing Atlas connection string and `CLIENT_ORIGIN` to the exact deployed frontend origin in Render's environment settings. Render generates `JWT_SECRET` for a new service. The production API uses secure `SameSite=None` authentication cookies for cross-origin browser requests.
+The root `render.yaml` configures a free Express service with `server` as its root, `npm install` / `npm start`, and `/api/health` as its health check. Set `MONGODB_URI` to the existing Atlas connection string and `CLIENT_ORIGIN` to the exact deployed frontend origin in Render's environment settings. Render generates `JWT_SECRET` for a new service. The production API uses secure `SameSite=None` authentication cookies for cross-origin browser requests. Before connecting the backend, add the service's regional outbound IP ranges from Render's **Connect → Outbound** panel to the Atlas Network Access list; never allow `0.0.0.0/0`. Render free web services sleep after 15 minutes without traffic and can take about a minute to wake; use a paid instance if that delay is unsuitable for a demonstration.
 
 ## Dashboard APIs
 
